@@ -1,6 +1,7 @@
 /* System fonts only. Keep the baseline usable in Android 8.1 browsers. */
 * { box-sizing: border-box; }
-html { color: #000; background: #fff; font-size: 18px; -webkit-text-size-adjust: 100%; }
+html { color: #000; background: #fff; font-size: 18px; -webkit-text-size-adjust: 100%; scroll-behavior: auto !important; }
+*, *:before, *:after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 body { margin: 0; font-family: Georgia, "Times New Roman", serif; }
 [hidden] { display: none !important; }
 a { color: #000; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -43,10 +44,10 @@ h1 { margin: 18px 0 12px; font-size: 44px; line-height: 1.04; letter-spacing: -1
 .reader-bar button { border: 0; padding: 7px 10px; }
 .type-controls { white-space: nowrap; }
 #viewport { position: relative; margin-top: 14px; }
-#paper, #meter { font-size: 21px; line-height: 1.5; overflow-wrap: break-word; word-wrap: break-word; }
+.page { font-size: 21px; line-height: 1.5; overflow-wrap: break-word; word-wrap: break-word; }
 #paper { height: 100%; overflow: hidden; }
 #paper p, #meter p { margin: 0 0 .75em; }
-#paper h2, #meter h2 { font-size: 1.65em; line-height: 1.12; letter-spacing: -.5px; margin: .2em 0 .6em; }
+.article-page h2 { font-size: 1.65em; line-height: 1.12; letter-spacing: -.5px; margin: .2em 0 .6em; }
 #paper .eyebrow, #meter .eyebrow { font: bold .55em/1.5 Arial, sans-serif; text-transform: uppercase; letter-spacing: 1px; }
 .standfirst { font-style: italic; }
 #paper .source, #meter .source { font: .7em/1.5 Arial, sans-serif; }
@@ -61,6 +62,23 @@ h1 { margin: 18px 0 12px; font-size: 44px; line-height: 1.04; letter-spacing: -1
 #contents-panel { padding-top: 18px; padding-bottom: 24px; }
 .help { font-size: 17px; line-height: 1.5; }
 #meter { position: absolute; left: -20000px; top: 0; visibility: hidden; overflow: hidden; }
+/* E-Ink is the default enhanced interface. No scroll containers or moving layers. */
+html.eink, .eink body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.eink body { position: fixed; top: 0; left: 0; width: 100%; touch-action: pinch-zoom; -webkit-tap-highlight-color: transparent; }
+.eink #edition { display: flex; flex-direction: column; width: 100%; overflow: hidden; }
+.eink .masthead { flex-shrink: 0; }
+.eink #reader { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.eink .reader-bar, .eink .pager { flex-shrink: 0; }
+.eink #viewport { flex: 1; min-height: 0; }
+.eink #reader-message { flex-shrink: 0; height: 28px; min-height: 28px; font-size: 10px; line-height: 13px; }
+.eink .reader-bar button { padding-left: 6px; padding-right: 6px; }
+.nav-link { display: inline-flex; align-items: center; min-height: 44px; font: bold 15px Arial, sans-serif; }
+.eink .toc a > span:nth-child(2) { min-width: 0; }
+.page .archive-list { margin: 0; }
+.page .archive-list h2 { font-size: 27px; line-height: 1.15; }
+.page .archive-list li { margin: 0; }
+.page .section-heading h2 { font-size: 23px; }
+.eink .edge { width: 7%; }
 .full, .archive { max-width: 720px; margin: 0 auto; padding: 28px; font-size: 21px; line-height: 1.55; overflow-wrap: break-word; }
 .full article { margin: 50px 0; border-top: 2px solid #000; padding-top: 20px; }
 .full h2 { line-height: 1.15; }

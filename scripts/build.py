@@ -123,8 +123,17 @@ def shell(title, body, prefix='', script=False):
     return f'''<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="description" content="Горизонт — персональная ежедневная газета для спокойного чтения на E-Ink.">
-<title>{esc(title)} · Горизонт</title><link rel="stylesheet" href="{prefix}assets/style.css"></head>
-<body>{body}{f'<script src="{prefix}assets/reader.js"></script>' if script else ''}</body></html>'''
+<title>{esc(title)} · Горизонт</title><link rel="stylesheet" href="{prefix}assets/style.css?v=2"></head>
+<body>{body}{f'<script src="{prefix}assets/reader.js?v=2"></script>' if script else ''}</body></html>'''
+
+
+def reader_controls(archive=False):
+    navigation = '<a class="nav-link" href="../index.html">← Свежий выпуск</a>' if archive else '<button id="contents" type="button">☰ Оглавление</button><button id="home" type="button">Обложка</button><button id="resume" type="button">Читать</button><span class="type-controls" hidden><button id="smaller" aria-label="Уменьшить шрифт" type="button">А−</button><button id="larger" aria-label="Увеличить шрифт" type="button">А+</button></span>'
+    return f'''<section id="reader" hidden aria-label="Постраничное чтение">
+<nav class="reader-bar" aria-label="Навигация по газете">{navigation}</nav>
+<div id="viewport"><div id="paper" aria-label="Страница"></div><button class="edge left" id="edge-prev" aria-label="Предыдущая страница" type="button"></button><button class="edge right" id="edge-next" aria-label="Следующая страница" type="button"></button></div>
+<footer class="pager"><button id="prev" type="button" aria-label="Назад">←</button><span id="position" role="status" aria-live="polite"></span><button id="next" type="button" aria-label="Вперёд">→</button></footer>
+<p id="reader-message" role="status">E-Ink · без прокрутки</p></section>'''
 
 
 def reader_html(issue, prefix, issue_path):
@@ -132,22 +141,18 @@ def reader_html(issue, prefix, issue_path):
     toc = ''.join(f'<li><a href="{issue_path}-full.html#{esc(a["id"])}" data-article="{i}"><span class="ordinal">{i+1:02d}</span><span><small>{esc(a["section"])}</small>{esc(a["title"])}</span><span aria-hidden="true">↗</span></a></li>' for i, a in enumerate(issue['articles']))
     articles = ''.join(article_html(a, i+1, issue['demo']) for i, a in enumerate(issue['articles']))
     return shell(issue['title'], f'''
-<div id="edition" data-issue="{issue['id']}">
+<div id="edition" data-issue="{issue['id']}" data-kind="issue">
 <header class="masthead"><div class="strap"><span>ПЕРСОНАЛЬНАЯ ГАЗЕТА</span><a href="{prefix}archive/">Архив выпусков ↗</a></div>
 <a class="brand" href="{prefix}index.html">Горизонт<span class="brand-dot">.</span></a>
 <div class="edition-line"><span>{display_date(issue['date'])}</span><span>{len(set(a['section'] for a in issue['articles']))} рубрик / ~{minutes(issue)} мин</span></div></header>
 <main id="cover"><div class="cover-label">{demo or '<strong class="demo">Ежедневный выпуск</strong>'}<span>№ {issue['date'].replace('-', '.')}</span></div>
 <h1>{esc(issue['title'])}</h1><p class="intro">{esc(issue['intro'])}</p>
-<div class="cover-actions"><a class="primary" id="start" href="{issue_path}-full.html">Читать выпуск <span aria-hidden="true">→</span></a><a class="download" href="{issue_path}.epub" download>Скачать EPUB ↓</a></div>
+<div class="cover-actions"><a class="primary" data-action="start" href="{issue_path}-full.html">Читать выпуск <span aria-hidden="true">→</span></a><a class="download" href="{issue_path}.epub" download>Скачать EPUB ↓</a></div>
 <div class="section-heading"><h2>В этом выпуске</h2><span>{len(issue['articles']):02d} материалов</span></div><ol class="toc">{toc}</ol>
 <p class="colophon">Конечный выпуск. Никакой спешки.<br>Для чтения на бумаге, которой не нужна бумага.</p>
-<p class="utility"><a href="{issue_path}-full.html">Весь выпуск одной страницей</a></p></main>
-<section id="reader" hidden aria-label="Чтение выпуска">
-<div class="reader-bar"><button id="contents" type="button">☰ Оглавление</button><span class="type-controls"><button id="smaller" aria-label="Уменьшить шрифт" type="button">А−</button><button id="larger" aria-label="Увеличить шрифт" type="button">А+</button></span></div>
-<div id="viewport"><div id="paper" aria-label="Страница статьи"></div><button class="edge left" id="edge-prev" aria-label="Предыдущая страница" type="button"></button><button class="edge right" id="edge-next" aria-label="Следующая страница" type="button"></button></div>
-<footer class="pager"><button id="prev" type="button" aria-label="Назад">←</button><span id="position" role="status" aria-live="polite"></span><button id="next" type="button" aria-label="Вперёд">→</button></footer>
-<p id="reader-message" role="status"></p></section>
-<section id="contents-panel" hidden aria-label="Оглавление"><div class="section-heading"><h2>Оглавление</h2><button id="back" type="button">К чтению ←</button></div><ol class="toc">{toc}</ol><p class="utility"><a href="{prefix}archive/">Архив выпусков</a> · <a href="{issue_path}.epub" download>EPUB ↓</a></p><p class="help">Касайтесь левого или правого края текста, чтобы перелистывать. Размер шрифта и место чтения сохраняются на этом устройстве.</p><button id="home" type="button">На обложку</button></section>
+<p class="utility"><a href="{issue_path}-full.html">HTML для печати</a></p></main>
+{reader_controls()}
+<section id="contents-panel" hidden aria-label="Оглавление"><div class="section-heading"><h2>Оглавление</h2><button data-action="back" type="button">К чтению ←</button></div><ol class="toc">{toc}</ol><p class="utility"><a href="{prefix}archive/">Архив выпусков</a> · <a href="{issue_path}.epub" download>EPUB ↓</a></p><p class="help">Касайтесь левого или правого края, чтобы перелистывать. Размер шрифта и место чтения сохраняются на этом устройстве. E-Ink: мгновенная смена страниц без прокрутки.</p></section>
 <div id="source-content" hidden>{articles}</div>
 <noscript><p class="no-script">JavaScript отключён. <a href="{issue_path}-full.html">Открыть полный выпуск</a> или <a href="{issue_path}.epub">скачать EPUB</a>.</p></noscript>
 </div>''', prefix, True)
@@ -210,8 +215,9 @@ def build(source=ROOT / 'issues', output=ROOT / '_site', today=None):
         epub(issue, stem.with_suffix('.epub'))
     latest = issues[0]
     (output / 'index.html').write_text(reader_html(latest, '', 'issues/' + latest['id']), encoding='utf-8')
-    entries = ''.join(f'<li><p class="eyebrow">{display_date(i["date"])} · {"ДЕМОНСТРАЦИЯ" if i["demo"] else "ВЫПУСК"}</p><h2><a href="../issues/{i["id"]}.html">{esc(i["title"])}</a></h2><p>{esc(i["intro"])}</p><p><a href="../issues/{i["id"]}.html">Читать →</a> · <a href="../issues/{i["id"]}.epub" download>EPUB ↓</a> · <a href="../issues/{i["id"]}-full.html">Весь текст</a></p></li>' for i in issues)
-    (output / 'archive' / 'index.html').write_text(shell('Архив', f'<main class="archive"><a href="../index.html">← Свежий выпуск</a><p class="mini-brand">Горизонт.</p><h1>Архив выпусков</h1><p class="intro">Каждый день — отдельная история.</p><ol class="archive-list">{entries}</ol></main>', '../'), encoding='utf-8')
+    entries = ''.join(f'<li><p class="eyebrow">{display_date(i["date"])} · {"ДЕМОНСТРАЦИЯ" if i["demo"] else "ВЫПУСК"}</p><h2><a href="../issues/{i["id"]}.html">{esc(i["title"])}</a></h2><p>{esc(i["intro"])}</p><p><a href="../issues/{i["id"]}.html">Читать →</a> · <a href="../issues/{i["id"]}.epub" download>EPUB ↓</a> · <a href="../issues/{i["id"]}-full.html">Печать</a></p></li>' for i in issues)
+    archive_body = f'<div id="edition" data-kind="archive"><header class="masthead"><div class="strap"><span>ПЕРСОНАЛЬНАЯ ГАЗЕТА</span><a href="../index.html">Свежий выпуск ↗</a></div><a class="brand" href="../index.html">Горизонт.</a></header><main id="archive" class="archive"><h1>Архив выпусков</h1><p class="intro">Каждый день — отдельная история.</p><ol class="archive-list">{entries}</ol></main>{reader_controls(archive=True)}</div>'
+    (output / 'archive' / 'index.html').write_text(shell('Архив', archive_body, '../', True), encoding='utf-8')
     manifest = [{'id': i['id'], 'date': i['date'], 'title': i['title'], 'demo': i['demo'], 'html': f'issues/{i["id"]}.html', 'epub': f'issues/{i["id"]}.epub'} for i in issues]
     (output / 'manifest.json').write_text(json.dumps({'schema_version': 1, 'latest': latest['id'], 'issues': manifest}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (output / '.nojekyll').touch()
