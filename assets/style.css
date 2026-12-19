@@ -1,0 +1,95 @@
+/* System fonts only. Keep the baseline usable in Android 8.1 browsers. */
+* { box-sizing: border-box; }
+html { color: #000; background: #fff; font-size: 18px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; font-family: Georgia, "Times New Roman", serif; }
+[hidden] { display: none !important; }
+a { color: #000; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+button, .primary { min-height: 44px; border: 1px solid #000; border-radius: 0; background: #fff; color: #000; font: bold 16px Arial, sans-serif; cursor: pointer; }
+button { padding: 8px 14px; }
+button:disabled { color: #555; border-color: #555; cursor: default; }
+a:focus, button:focus { outline: 2px solid #000; outline-offset: 2px; }
+#edition { max-width: 760px; margin: 0 auto; padding: 0 28px; }
+.masthead { padding-top: 20px; border-bottom: 3px double #000; }
+.strap, .edition-line, .cover-label, .section-heading, .reader-bar, .pager { display: flex; align-items: center; justify-content: space-between; }
+.strap { font: 10px Arial, sans-serif; letter-spacing: 1.5px; }
+.strap a { letter-spacing: 0; font-size: 12px; }
+.brand { display: block; font-size: 88px; line-height: 1.12; font-weight: bold; letter-spacing: -5px; text-decoration: none; }
+.brand-dot { font-size: .9em; }
+.edition-line { padding: 8px 0; border-top: 1px solid #000; font: 12px Arial, sans-serif; }
+.cover-label { margin-top: 22px; font: 10px Arial, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+.cover-label > span { margin-left: 8px; }
+.demo { display: inline-block; border: 1px solid #000; padding: 5px 7px; font: bold 10px Arial, sans-serif; letter-spacing: .5px; }
+h1 { margin: 18px 0 12px; font-size: 44px; line-height: 1.04; letter-spacing: -1px; }
+.intro { font-size: 18px; line-height: 1.45; margin: 0 0 22px; }
+.cover-actions { display: flex; align-items: center; margin-bottom: 26px; }
+.primary { display: inline-flex; align-items: center; justify-content: space-between; padding: 13px 18px; background: #000; color: #fff; text-decoration: none; }
+.primary span { margin-left: 32px; }
+.download { font: 13px Arial, sans-serif; margin-left: 22px; }
+.section-heading { border-top: 2px solid #000; border-bottom: 1px solid #000; padding: 10px 0; }
+.section-heading h2 { font-size: 23px; margin: 0; }
+.section-heading > span { font: 11px Arial, sans-serif; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { border-bottom: 1px solid #000; }
+.toc a { display: flex; align-items: center; min-height: 64px; padding: 10px 0; text-decoration: none; font-size: 20px; line-height: 1.15; }
+.toc a > span:nth-child(2) { flex: 1; margin: 0 15px; }
+.ordinal { align-self: flex-start; font: 12px Arial, sans-serif; padding-top: 3px; }
+.toc small { display: block; margin-bottom: 5px; font: 9px Arial, sans-serif; text-transform: uppercase; letter-spacing: 1px; }
+.colophon { text-align: center; font-size: 14px; line-height: 1.5; margin: 24px 0 14px; }
+.utility { text-align: center; font: 12px Arial, sans-serif; line-height: 1.8; margin: 18px 0 24px; }
+.reading .masthead { padding-top: 8px; }
+.reading .strap, .reading .edition-line { display: none; }
+.reading .brand { font-size: 30px; letter-spacing: -1px; line-height: 1.2; padding-bottom: 5px; }
+.reader-bar { padding: 7px 0; border-bottom: 1px solid #000; }
+.reader-bar button { border: 0; padding: 7px 10px; }
+.type-controls { white-space: nowrap; }
+#viewport { position: relative; margin-top: 14px; }
+#paper, #meter { font-size: 21px; line-height: 1.5; overflow-wrap: break-word; word-wrap: break-word; }
+#paper { height: 100%; overflow: hidden; }
+#paper p, #meter p { margin: 0 0 .75em; }
+#paper h2, #meter h2 { font-size: 1.65em; line-height: 1.12; letter-spacing: -.5px; margin: .2em 0 .6em; }
+#paper .eyebrow, #meter .eyebrow { font: bold .55em/1.5 Arial, sans-serif; text-transform: uppercase; letter-spacing: 1px; }
+.standfirst { font-style: italic; }
+#paper .source, #meter .source { font: .7em/1.5 Arial, sans-serif; }
+.edge { position: absolute; top: 0; bottom: 0; min-height: 0; width: 9%; padding: 0; border: 0; background: transparent; }
+.edge.left { left: -16px; }
+.edge.right { right: -16px; }
+.edge:focus { outline-offset: 0; }
+.pager { border-top: 2px solid #000; margin-top: 12px; padding: 6px 0; }
+.pager button { min-width: 58px; font-size: 24px; line-height: 1; }
+#position { text-align: center; font: 11px Arial, sans-serif; padding: 0 8px; }
+#reader-message { margin: 0; font: 11px Arial, sans-serif; min-height: 14px; text-align: center; }
+#contents-panel { padding-top: 18px; padding-bottom: 24px; }
+.help { font-size: 17px; line-height: 1.5; }
+#meter { position: absolute; left: -20000px; top: 0; visibility: hidden; overflow: hidden; }
+.full, .archive { max-width: 720px; margin: 0 auto; padding: 28px; font-size: 21px; line-height: 1.55; overflow-wrap: break-word; }
+.full article { margin: 50px 0; border-top: 2px solid #000; padding-top: 20px; }
+.full h2 { line-height: 1.15; }
+.eyebrow { font: 12px/1.5 Arial, sans-serif; text-transform: uppercase; }
+.source { font-size: 15px; }
+.mini-brand { font-size: 44px; font-weight: bold; letter-spacing: -2px; margin: 25px 0; border-bottom: 3px double #000; }
+.archive-list { list-style: none; margin: 32px 0; padding: 0; }
+.archive-list li { border-top: 2px solid #000; padding: 18px 0; }
+.archive-list h2 { line-height: 1.2; }
+.no-script { border: 2px solid #000; padding: 16px; }
+@media (max-width: 620px) {
+  #edition { padding: 0 22px; }
+  .brand { font-size: 72px; letter-spacing: -4px; }
+  h1 { font-size: 38px; }
+}
+@media (max-width: 400px) {
+  #edition { padding: 0 18px; }
+  .brand { font-size: 58px; letter-spacing: -3px; }
+  .strap { font-size: 8px; letter-spacing: .5px; }
+  .strap a { font-size: 10px; }
+  .cover-label { display: block; }
+  .cover-label > span { display: block; margin: 8px 0 0; }
+  .download { margin-left: 16px; }
+  .primary { font-size: 14px; padding: 12px; }
+  .primary span { margin-left: 12px; }
+  .toc a { font-size: 18px; }
+  h1 { font-size: 34px; }
+}
+@media print {
+  button, .reader-bar, .pager, .edge { display: none; }
+  .full { max-width: none; padding: 0; font-size: 12pt; }
+}

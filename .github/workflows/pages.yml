@@ -1,0 +1,59 @@
+name: Build, test and publish
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # 05:05 Europe/Volgograd (UTC+3). Publishes pre-prepared dated JSON.
+    - cron: '5 2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test generator and EPUB
+        run: python -m unittest discover -s tests -v
+      - name: Check reader syntax
+        run: node --check assets/reader.js
+      - name: Build (Volgograd date)
+        run: python scripts/build.py --today "$(TZ=Europe/Volgograd date +%F)"
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'schedule'
+        with:
+          node-version: '22'
+      - name: Install browser test tools (development only)
+        if: github.event_name != 'schedule'
+        run: |
+          npm install --no-save --package-lock=false playwright@1.66.1 acorn@8.19.2
+          npx playwright install --with-deps chromium
+      - name: Verify reader
+        if: github.event_name != 'schedule'
+        run: node tests/browser.cjs
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4
