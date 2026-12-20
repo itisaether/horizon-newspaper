@@ -1,113 +1,113 @@
-/* System fonts only. Keep the baseline usable in Android 8.1 browsers. */
+/* E-Ink: stationary pages, system fonts, no effects or moving layers. */
 * { box-sizing: border-box; }
-html { color: #000; background: #fff; font-size: 18px; -webkit-text-size-adjust: 100%; scroll-behavior: auto !important; }
+html { color: #000; background: #fff; font-size: 18px; -webkit-text-size-adjust: 100%; }
 *, *:before, *:after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 body { margin: 0; font-family: Georgia, "Times New Roman", serif; }
 [hidden] { display: none !important; }
-a { color: #000; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-button, .primary { min-height: 44px; border: 1px solid #000; border-radius: 0; background: #fff; color: #000; font: bold 16px Arial, sans-serif; cursor: pointer; }
-button { padding: 8px 14px; }
-button:disabled { color: #555; border-color: #555; cursor: default; }
-a:focus, button:focus { outline: 2px solid #000; outline-offset: 2px; }
-#edition { max-width: 760px; margin: 0 auto; padding: 0 28px; }
-.masthead { padding-top: 20px; border-bottom: 3px double #000; }
-.strap, .edition-line, .cover-label, .section-heading, .reader-bar, .pager { display: flex; align-items: center; justify-content: space-between; }
-.strap { font: 10px Arial, sans-serif; letter-spacing: 1.5px; }
-.strap a { letter-spacing: 0; font-size: 12px; }
-.brand { display: block; font-size: 88px; line-height: 1.12; font-weight: bold; letter-spacing: -5px; text-decoration: none; }
-.brand-dot { font-size: .9em; }
-.edition-line { padding: 8px 0; border-top: 1px solid #000; font: 12px Arial, sans-serif; }
-.cover-label { margin-top: 22px; font: 10px Arial, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
-.cover-label > span { margin-left: 8px; }
-.demo { display: inline-block; border: 1px solid #000; padding: 5px 7px; font: bold 10px Arial, sans-serif; letter-spacing: .5px; }
-h1 { margin: 18px 0 12px; font-size: 44px; line-height: 1.04; letter-spacing: -1px; }
-.intro { font-size: 18px; line-height: 1.45; margin: 0 0 22px; }
-.cover-actions { display: flex; align-items: center; margin-bottom: 26px; }
-.primary { display: inline-flex; align-items: center; justify-content: space-between; padding: 13px 18px; background: #000; color: #fff; text-decoration: none; }
-.primary span { margin-left: 32px; }
-.download { font: 13px Arial, sans-serif; margin-left: 22px; }
-.section-heading { border-top: 2px solid #000; border-bottom: 1px solid #000; padding: 10px 0; }
-.section-heading h2 { font-size: 23px; margin: 0; }
-.section-heading > span { font: 11px Arial, sans-serif; }
-.toc { list-style: none; margin: 0; padding: 0; }
-.toc li { border-bottom: 1px solid #000; }
-.toc a { display: flex; align-items: center; min-height: 64px; padding: 10px 0; text-decoration: none; font-size: 20px; line-height: 1.15; }
-.toc a > span:nth-child(2) { flex: 1; margin: 0 15px; }
-.ordinal { align-self: flex-start; font: 12px Arial, sans-serif; padding-top: 3px; }
-.toc small { display: block; margin-bottom: 5px; font: 9px Arial, sans-serif; text-transform: uppercase; letter-spacing: 1px; }
-.colophon { text-align: center; font-size: 14px; line-height: 1.5; margin: 24px 0 14px; }
-.utility { text-align: center; font: 12px Arial, sans-serif; line-height: 1.8; margin: 18px 0 24px; }
-.reading .masthead { padding-top: 8px; }
-.reading .strap, .reading .edition-line { display: none; }
-.reading .brand { font-size: 30px; letter-spacing: -1px; line-height: 1.2; padding-bottom: 5px; }
-.reader-bar { padding: 7px 0; border-bottom: 1px solid #000; }
-.reader-bar button { border: 0; padding: 7px 10px; }
-.type-controls { white-space: nowrap; }
-#viewport { position: relative; margin-top: 14px; }
-.page { font-size: 21px; line-height: 1.5; overflow-wrap: break-word; word-wrap: break-word; }
+a { color: #000; }
+button, .primary { min-height: 44px; border: 1px solid #000; border-radius: 0; color: #000; background: #fff; font: 16px Arial, sans-serif; cursor: pointer; }
+button { padding: 6px 12px; }
+button:disabled { color: #666; cursor: default; }
+a:focus, button:focus { outline: 2px solid #000; outline-offset: -2px; }
+#edition { max-width: 720px; margin: 0 auto; padding: 12px 22px; }
+.cover { display: flex; flex-direction: column; }
+.cover-masthead { flex-shrink: 0; }
+.cover-kicker { font: 10px Arial, sans-serif; letter-spacing: 1.8px; margin: 8px 0 2px; }
+.brand { font-size: 86px; font-weight: bold; line-height: 1.13; letter-spacing: -5px; margin: 0; border-bottom: 3px double #000; }
+.edition-line { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #000; font: 12px Arial, sans-serif; }
+.cover-story { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 22px 0; }
+.demo { font: bold 10px Arial, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+.cover h1 { font-size: 42px; line-height: 1.06; letter-spacing: -1px; margin: 18px 0; overflow-wrap: break-word; word-wrap: break-word; }
+.intro { font-size: 20px; line-height: 1.4; margin: 0; overflow-wrap: break-word; word-wrap: break-word; }
+.cover-footer { flex-shrink: 0; }
+.primary { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 13px 18px; color: #fff; background: #000; font-weight: bold; text-decoration: none; }
+.cover-navigation { display: flex; border-bottom: 1px solid #000; }
+.cover-navigation a { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; font: 14px Arial, sans-serif; }
+.cover-note { margin: 10px 0 0; text-align: center; font: 10px Arial, sans-serif; letter-spacing: .5px; }
+.cover.compact .brand { font-size: 58px; letter-spacing: -3px; }
+.cover.compact .cover-story { padding: 12px 0; }
+.cover.compact h1 { font-size: 30px; margin: 12px 0; }
+.cover.compact .intro { font-size: 17px; line-height: 1.3; }
+.cover.tight .brand { font-size: 44px; }
+.cover.tight .cover-kicker { font-size: 8px; margin-top: 0; letter-spacing: .8px; }
+.cover.tight .edition-line { padding: 6px 0; font-size: 10px; }
+.cover.tight .cover-story { padding: 8px 0; }
+.cover.tight .demo { font-size: 8px; }
+.cover.tight h1 { font-size: 24px; margin: 8px 0; }
+.cover.tight .intro { font-size: 15px; line-height: 1.25; }
+.cover.tight .cover-note { display: none; }
+.running-head { height: 22px; min-height: 22px; display: flex; align-items: center; border-bottom: 1px solid #000; font: 10px Arial, sans-serif; letter-spacing: .4px; }
+#running-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#menu-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; border-bottom: 1px solid #000; }
+#menu-toolbar button { font-size: 13px; border: 0; padding: 6px 8px; }
+.nav-link { font: 13px Arial, sans-serif; min-height: 44px; display: flex; align-items: center; }
+#viewport { position: relative; margin-top: 6px; }
+.page { line-height: 1.45; overflow-wrap: break-word; word-wrap: break-word; }
 #paper { height: 100%; overflow: hidden; }
-#paper p, #meter p { margin: 0 0 .75em; }
-.article-page h2 { font-size: 1.65em; line-height: 1.12; letter-spacing: -.5px; margin: .2em 0 .6em; }
-#paper .eyebrow, #meter .eyebrow { font: bold .55em/1.5 Arial, sans-serif; text-transform: uppercase; letter-spacing: 1px; }
+.page > p { margin: 0 0 .65em; }
+.article-page h2 { font-size: 1.4em; line-height: 1.12; letter-spacing: -.3px; margin: 0 0 .55em; }
 .standfirst { font-style: italic; }
-#paper .source, #meter .source { font: .7em/1.5 Arial, sans-serif; }
-.edge { position: absolute; top: 0; bottom: 0; min-height: 0; width: 9%; padding: 0; border: 0; background: transparent; }
-.edge.left { left: -16px; }
-.edge.right { right: -16px; }
-.edge:focus { outline-offset: 0; }
-.pager { border-top: 2px solid #000; margin-top: 12px; padding: 6px 0; }
-.pager button { min-width: 58px; font-size: 24px; line-height: 1; }
-#position { text-align: center; font: 11px Arial, sans-serif; padding: 0 8px; }
-#reader-message { margin: 0; font: 11px Arial, sans-serif; min-height: 14px; text-align: center; }
-#contents-panel { padding-top: 18px; padding-bottom: 24px; }
-.help { font-size: 17px; line-height: 1.5; }
+.page .source { font: .7em/1.4 Arial, sans-serif; }
+.page .continuation { text-indent: 0; }
+.edge { position: absolute; top: 0; bottom: 0; width: 7%; min-height: 0; padding: 0; border: 0; background: transparent; }
+.edge.left { left: -12px; }
+.edge.right { right: -12px; }
+.pager { display: flex; align-items: stretch; justify-content: space-between; flex-shrink: 0; margin-top: 4px; border-top: 1px solid #000; height: 45px; min-height: 45px; }
+.pager button { border: 0; padding: 2px 6px; min-width: 44px; }
+#prev, #next { font-size: 24px; }
+#contents { flex: 1; text-align: center; }
+#contents span { display: block; }
+#progress-label { font: 12px/1.3 Arial, sans-serif; }
+#position { font: 10px/1.4 Arial, sans-serif; }
+.toc, .archive-list { list-style: none; margin: 0; padding: 0; }
+.toc li, .archive-list li { border-bottom: 1px solid #000; }
+.toc a { display: flex; align-items: center; min-height: 48px; padding: 8px 0; text-decoration: none; font-size: 18px; line-height: 1.17; }
+.ordinal { font: 10px Arial, sans-serif; min-width: 24px; align-self: flex-start; padding-top: 3px; }
+.toc a > span:last-child { flex: 1; min-width: 0; }
+.toc small { display: block; font: 9px/1.3 Arial, sans-serif; margin-bottom: 3px; text-transform: uppercase; }
+.archive-list li { display: flex; align-items: center; }
+.issue-link { flex: 1; min-width: 0; padding: 9px 10px 9px 0; text-decoration: none; }
+.archive-date { display: block; font: 10px/1.3 Arial, sans-serif; margin-bottom: 5px; text-transform: uppercase; }
+.archive-title { display: block; font-size: 18px; line-height: 1.2; }
+.archive-epub { display: flex; align-items: center; justify-content: center; align-self: stretch; min-width: 55px; min-height: 44px; font: 11px Arial, sans-serif; }
+#settings-panel { flex: 1; min-height: 0; padding-top: 8px; }
+#settings-panel h2 { margin: 4px 0 14px; font-size: 24px; }
+.font-setting { display: flex; align-items: center; justify-content: space-between; }
+.font-setting button { min-width: 62px; }
+#font-label { font: 14px Arial, sans-serif; }
+.font-sample { margin: 14px 0; line-height: 1.3; }
+.fullscreen-button { width: 100%; margin-bottom: 8px; }
+.settings-links { display: flex; }
+.settings-links a { flex: 1; display: flex; min-height: 44px; align-items: center; justify-content: center; font: 13px Arial, sans-serif; }
+#settings-status { font: 11px/1.4 Arial, sans-serif; margin: 8px 0 0; }
 #meter { position: absolute; left: -20000px; top: 0; visibility: hidden; overflow: hidden; }
-/* E-Ink is the default enhanced interface. No scroll containers or moving layers. */
 html.eink, .eink body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .eink body { position: fixed; top: 0; left: 0; width: 100%; touch-action: pinch-zoom; -webkit-tap-highlight-color: transparent; }
 .eink #edition { display: flex; flex-direction: column; width: 100%; overflow: hidden; }
-.eink .masthead { flex-shrink: 0; }
+.eink .cover { height: 100%; min-height: 0; }
 .eink #reader { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.eink .reader-bar, .eink .pager { flex-shrink: 0; }
 .eink #viewport { flex: 1; min-height: 0; }
-.eink #reader-message { flex-shrink: 0; height: 28px; min-height: 28px; font-size: 10px; line-height: 13px; }
-.eink .reader-bar button { padding-left: 6px; padding-right: 6px; }
-.nav-link { display: inline-flex; align-items: center; min-height: 44px; font: bold 15px Arial, sans-serif; }
-.eink .toc a > span:nth-child(2) { min-width: 0; }
-.page .archive-list { margin: 0; }
-.page .archive-list h2 { font-size: 27px; line-height: 1.15; }
-.page .archive-list li { margin: 0; }
-.page .section-heading h2 { font-size: 23px; }
-.eink .edge { width: 7%; }
-.full, .archive { max-width: 720px; margin: 0 auto; padding: 28px; font-size: 21px; line-height: 1.55; overflow-wrap: break-word; }
-.full article { margin: 50px 0; border-top: 2px solid #000; padding-top: 20px; }
+.eink .running-head, .eink #menu-toolbar { flex-shrink: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); margin: -1px; }
+.full, .archive { max-width: 720px; padding: 24px; margin: 0 auto; font-size: 21px; line-height: 1.5; overflow-wrap: break-word; }
+.full article { margin: 40px 0; border-top: 1px solid #000; padding-top: 20px; }
 .full h2 { line-height: 1.15; }
-.eyebrow { font: 12px/1.5 Arial, sans-serif; text-transform: uppercase; }
-.source { font-size: 15px; }
-.mini-brand { font-size: 44px; font-weight: bold; letter-spacing: -2px; margin: 25px 0; border-bottom: 3px double #000; }
-.archive-list { list-style: none; margin: 32px 0; padding: 0; }
-.archive-list li { border-top: 2px solid #000; padding: 18px 0; }
-.archive-list h2 { line-height: 1.2; }
-.no-script { border: 2px solid #000; padding: 16px; }
-@media (max-width: 620px) {
-  #edition { padding: 0 22px; }
-  .brand { font-size: 72px; letter-spacing: -4px; }
-  h1 { font-size: 38px; }
-}
+.full .source { font-size: 15px; }
+.eyebrow { font: 11px/1.4 Arial, sans-serif; text-transform: uppercase; }
+.mini-brand { font-size: 44px; font-weight: bold; }
+.no-script { padding: 16px; border: 1px solid #000; }
+@media (max-width: 620px) { .brand { font-size: 72px; letter-spacing: -4px; } .cover h1 { font-size: 36px; } }
 @media (max-width: 400px) {
-  #edition { padding: 0 18px; }
+  #edition { padding: 8px 16px; }
   .brand { font-size: 58px; letter-spacing: -3px; }
-  .strap { font-size: 8px; letter-spacing: .5px; }
-  .strap a { font-size: 10px; }
-  .cover-label { display: block; }
-  .cover-label > span { display: block; margin: 8px 0 0; }
-  .download { margin-left: 16px; }
-  .primary { font-size: 14px; padding: 12px; }
-  .primary span { margin-left: 12px; }
-  .toc a { font-size: 18px; }
-  h1 { font-size: 34px; }
+  .cover-kicker { font-size: 8px; letter-spacing: 1px; }
+  .cover h1 { font-size: 32px; }
+  .intro { font-size: 18px; }
 }
-@media print {
-  button, .reader-bar, .pager, .edge { display: none; }
-  .full { max-width: none; padding: 0; font-size: 12pt; }
+@media (max-height: 460px) {
+  #edition { padding-top: 6px; padding-bottom: 6px; }
+  #settings-panel h2 { font-size: 20px; margin-bottom: 8px; }
+  .font-sample { margin: 8px 0; }
+  #settings-status { font-size: 10px; margin-top: 4px; }
 }
+@media print { button, .pager, .edge { display: none; } .full { max-width: none; padding: 0; font-size: 12pt; } }

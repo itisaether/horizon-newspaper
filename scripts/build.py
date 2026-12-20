@@ -123,36 +123,40 @@ def shell(title, body, prefix='', script=False):
     return f'''<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="description" content="Горизонт — персональная ежедневная газета для спокойного чтения на E-Ink.">
-<title>{esc(title)} · Горизонт</title><link rel="stylesheet" href="{prefix}assets/style.css?v=2"></head>
-<body>{body}{f'<script src="{prefix}assets/reader.js?v=2"></script>' if script else ''}</body></html>'''
+<title>{esc(title)} · Горизонт</title><link rel="stylesheet" href="{prefix}assets/style.css?v=3"></head>
+<body>{body}{f'<script src="{prefix}assets/reader.js?v=3"></script>' if script else ''}</body></html>'''
+
+
+def preview(value, limit):
+    value = ' '.join(value.split())
+    return value if len(value) <= limit else value[:limit].rsplit(' ', 1)[0].rstrip('.,;:') + '…'
 
 
 def reader_controls(archive=False):
-    navigation = '<a class="nav-link" href="../index.html">← Свежий выпуск</a>' if archive else '<button id="contents" type="button">☰ Оглавление</button><button id="home" type="button">Обложка</button><button id="resume" type="button">Читать</button><span class="type-controls" hidden><button id="smaller" aria-label="Уменьшить шрифт" type="button">А−</button><button id="larger" aria-label="Увеличить шрифт" type="button">А+</button></span>'
-    return f'''<section id="reader" hidden aria-label="Постраничное чтение">
-<nav class="reader-bar" aria-label="Навигация по газете">{navigation}</nav>
+    navigation = '<a class="nav-link" href="../index.html">← Свежий выпуск</a>' if archive else '<button id="home" type="button">Обложка</button><a class="nav-link" href="{archive_url}">Архив</a><button data-action="settings" type="button">Шрифт и экран</button>'
+    return f'''<section id="reader" hidden aria-label="Чтение газеты">
+<header class="running-head"><span id="running-title"></span></header>
+<nav id="menu-toolbar" hidden aria-label="Разделы газеты">{navigation}</nav>
 <div id="viewport"><div id="paper" aria-label="Страница"></div><button class="edge left" id="edge-prev" aria-label="Предыдущая страница" type="button"></button><button class="edge right" id="edge-next" aria-label="Следующая страница" type="button"></button></div>
-<footer class="pager"><button id="prev" type="button" aria-label="Назад">←</button><span id="position" role="status" aria-live="polite"></span><button id="next" type="button" aria-label="Вперёд">→</button></footer>
-<p id="reader-message" role="status">E-Ink · без прокрутки</p></section>'''
+{{settings}}
+<footer class="pager"><button id="prev" type="button" aria-label="Назад">←</button><button id="contents" type="button"><span id="progress-label"></span><span id="position"></span></button><button id="next" type="button" aria-label="Вперёд">→</button></footer>
+<p id="reader-message" class="sr-only" role="status"></p></section>'''
 
 
 def reader_html(issue, prefix, issue_path):
-    demo = '<strong class="demo">Демонстрационный выпуск · не новости</strong>' if issue['demo'] else ''
-    toc = ''.join(f'<li><a href="{issue_path}-full.html#{esc(a["id"])}" data-article="{i}"><span class="ordinal">{i+1:02d}</span><span><small>{esc(a["section"])}</small>{esc(a["title"])}</span><span aria-hidden="true">↗</span></a></li>' for i, a in enumerate(issue['articles']))
+    demo = '<strong class="demo">Демонстрационный выпуск · не новости</strong>' if issue['demo'] else '<span class="demo">Ежедневный выпуск</span>'
+    toc = ''.join(f'<li><a href="{issue_path}-full.html#{esc(a["id"])}" data-article="{i}"><span class="ordinal">{i+1:02d}</span><span><small>{esc(a["section"])}</small>{esc(a["title"])}</span></a></li>' for i, a in enumerate(issue['articles']))
     articles = ''.join(article_html(a, i+1, issue['demo']) for i, a in enumerate(issue['articles']))
+    settings = f'''<aside id="settings-panel" hidden aria-label="Настройки чтения"><h2>Шрифт и экран</h2><div class="font-setting"><button id="smaller" aria-label="Уменьшить шрифт" type="button">А−</button><span id="font-label"></span><button id="larger" aria-label="Увеличить шрифт" type="button">А+</button></div><p class="font-sample">Время читать.</p><button class="fullscreen-button" data-action="fullscreen" type="button" hidden>На весь экран ↗</button><div class="settings-links"><a href="{issue_path}.epub" download>Скачать EPUB ↓</a><a href="{issue_path}-full.html">HTML для печати</a></div><p id="settings-status" role="status">Настройки сохраняются на этом устройстве.</p></aside>'''
+    controls = reader_controls().replace('{archive_url}', prefix + 'archive/').replace('{settings}', settings)
     return shell(issue['title'], f'''
-<div id="edition" data-issue="{issue['id']}" data-kind="issue">
-<header class="masthead"><div class="strap"><span>ПЕРСОНАЛЬНАЯ ГАЗЕТА</span><a href="{prefix}archive/">Архив выпусков ↗</a></div>
-<a class="brand" href="{prefix}index.html">Горизонт<span class="brand-dot">.</span></a>
-<div class="edition-line"><span>{display_date(issue['date'])}</span><span>{len(set(a['section'] for a in issue['articles']))} рубрик / ~{minutes(issue)} мин</span></div></header>
-<main id="cover"><div class="cover-label">{demo or '<strong class="demo">Ежедневный выпуск</strong>'}<span>№ {issue['date'].replace('-', '.')}</span></div>
-<h1>{esc(issue['title'])}</h1><p class="intro">{esc(issue['intro'])}</p>
-<div class="cover-actions"><a class="primary" data-action="start" href="{issue_path}-full.html">Читать выпуск <span aria-hidden="true">→</span></a><a class="download" href="{issue_path}.epub" download>Скачать EPUB ↓</a></div>
-<div class="section-heading"><h2>В этом выпуске</h2><span>{len(issue['articles']):02d} материалов</span></div><ol class="toc">{toc}</ol>
-<p class="colophon">Конечный выпуск. Никакой спешки.<br>Для чтения на бумаге, которой не нужна бумага.</p>
-<p class="utility"><a href="{issue_path}-full.html">HTML для печати</a></p></main>
-{reader_controls()}
-<section id="contents-panel" hidden aria-label="Оглавление"><div class="section-heading"><h2>Оглавление</h2><button data-action="back" type="button">К чтению ←</button></div><ol class="toc">{toc}</ol><p class="utility"><a href="{prefix}archive/">Архив выпусков</a> · <a href="{issue_path}.epub" download>EPUB ↓</a></p><p class="help">Касайтесь левого или правого края, чтобы перелистывать. Размер шрифта и место чтения сохраняются на этом устройстве. E-Ink: мгновенная смена страниц без прокрутки.</p></section>
+<div id="edition" data-issue="{issue['id']}" data-kind="issue" data-layout="book" data-demo="{str(issue['demo']).lower()}">
+<main id="cover" class="cover" aria-label="Обложка выпуска">
+<header class="cover-masthead"><p class="cover-kicker">ПЕРСОНАЛЬНАЯ ЕЖЕДНЕВНАЯ ГАЗЕТА</p><p class="brand">Горизонт<span>.</span></p><div class="edition-line"><time datetime="{issue['date']}">{display_date(issue['date'])}</time><span>№ {issue['date'].replace('-', '.')}</span></div></header>
+<div class="cover-story">{demo}<h1 title="{esc(issue['title'])}" data-short="{esc(preview(issue['title'], 78))}">{esc(preview(issue['title'], 120))}</h1><p class="intro" data-short="{esc(preview(issue['intro'], 90))}" data-tiny="{esc(preview(issue['intro'], 60))}">{esc(preview(issue['intro'], 180))}</p></div>
+<footer class="cover-footer"><a class="primary" data-action="start" href="{issue_path}-full.html">Читать выпуск <span aria-hidden="true">→</span></a><nav class="cover-navigation" aria-label="Разделы выпуска"><a data-action="toc" href="{issue_path}-full.html">Оглавление</a><a href="{prefix}archive/">Архив выпусков</a></nav><p class="cover-note">{len(issue['articles'])} материалов · ~{minutes(issue)} мин · E-Ink</p></footer></main>
+{controls}
+<section id="contents-panel" hidden aria-label="Оглавление"><ol class="toc">{toc}</ol></section>
 <div id="source-content" hidden>{articles}</div>
 <noscript><p class="no-script">JavaScript отключён. <a href="{issue_path}-full.html">Открыть полный выпуск</a> или <a href="{issue_path}.epub">скачать EPUB</a>.</p></noscript>
 </div>''', prefix, True)
@@ -215,8 +219,9 @@ def build(source=ROOT / 'issues', output=ROOT / '_site', today=None):
         epub(issue, stem.with_suffix('.epub'))
     latest = issues[0]
     (output / 'index.html').write_text(reader_html(latest, '', 'issues/' + latest['id']), encoding='utf-8')
-    entries = ''.join(f'<li><p class="eyebrow">{display_date(i["date"])} · {"ДЕМОНСТРАЦИЯ" if i["demo"] else "ВЫПУСК"}</p><h2><a href="../issues/{i["id"]}.html">{esc(i["title"])}</a></h2><p>{esc(i["intro"])}</p><p><a href="../issues/{i["id"]}.html">Читать →</a> · <a href="../issues/{i["id"]}.epub" download>EPUB ↓</a> · <a href="../issues/{i["id"]}-full.html">Печать</a></p></li>' for i in issues)
-    archive_body = f'<div id="edition" data-kind="archive"><header class="masthead"><div class="strap"><span>ПЕРСОНАЛЬНАЯ ГАЗЕТА</span><a href="../index.html">Свежий выпуск ↗</a></div><a class="brand" href="../index.html">Горизонт.</a></header><main id="archive" class="archive"><h1>Архив выпусков</h1><p class="intro">Каждый день — отдельная история.</p><ol class="archive-list">{entries}</ol></main>{reader_controls(archive=True)}</div>'
+    entries = ''.join(f'<li><a class="issue-link" href="../issues/{i["id"]}.html" title="{esc(i["title"])}"><span class="archive-date">{display_date(i["date"])} · {"ДЕМО" if i["demo"] else "ВЫПУСК"}</span><span class="archive-title">{esc(preview(i["title"], 150))}</span></a><a class="archive-epub" href="../issues/{i["id"]}.epub" download aria-label="Скачать EPUB от {display_date(i["date"])}">EPUB ↓</a></li>' for i in issues)
+    controls = reader_controls(archive=True).replace('{settings}', '')
+    archive_body = f'<div id="edition" data-kind="archive" data-layout="book"><main id="archive" class="archive"><h1>Архив выпусков</h1><ol class="archive-list">{entries}</ol></main>{controls}</div>'
     (output / 'archive' / 'index.html').write_text(shell('Архив', archive_body, '../', True), encoding='utf-8')
     manifest = [{'id': i['id'], 'date': i['date'], 'title': i['title'], 'demo': i['demo'], 'html': f'issues/{i["id"]}.html', 'epub': f'issues/{i["id"]}.epub'} for i in issues]
     (output / 'manifest.json').write_text(json.dumps({'schema_version': 1, 'latest': latest['id'], 'issues': manifest}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

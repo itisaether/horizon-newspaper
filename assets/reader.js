@@ -1,44 +1,29 @@
-/* ES5. Discrete pages on every screen. No scroll or hardware refresh simulation. */
+/* ES5. Book-like E-Ink interface. No scrolling or refresh simulation. */
 (function () {
   'use strict';
   var edition = document.getElementById('edition');
-  if (!edition || !document.createRange) { return; }
+  if (!edition || !document.createRange || edition.getAttribute('data-layout') !== 'book') { return; }
   var archive = edition.getAttribute('data-kind') === 'archive';
-  // An old cached HTML document can briefly outlive its unversioned assets during this update.
-  if (!archive && !document.getElementById('resume')) { return; }
   var cover = document.getElementById(archive ? 'archive' : 'cover');
   var contents = document.getElementById('contents-panel');
   var source = document.getElementById('source-content');
   var articles = source ? source.getElementsByTagName('article') : [];
-  var reader = document.getElementById('reader');
-  var viewport = document.getElementById('viewport');
-  var paper = document.getElementById('paper');
+  var settings = document.getElementById('settings-panel');
+  var reader = document.getElementById('reader'), toolbar = document.getElementById('menu-toolbar');
+  var viewport = document.getElementById('viewport'), paper = document.getElementById('paper');
   var key = 'horizon:position:' + edition.getAttribute('data-issue');
   var fontKey = 'horizon:font', sizes = [18, 21, 24, 27, 30];
   var size = 1, active = 0, page = 0, pages = [], mode = '', timer;
   var cache = {}, articleCache = null, readingAnchor = null, storageFailed = false;
-  var uiAnchors = {}, lastWidth = 0, lastHeight = 0;
+  var uiAnchors = {}, lastWidth = 0, lastHeight = 0, weights = [], total = 0;
   var meter = document.createElement('div');
-  meter.id = 'meter'; meter.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(meter);
-  function readStorage(k) {
-    try { return JSON.parse(window.localStorage.getItem(k)); } catch (e) { return null; }
-  }
-  function writeStorage(k, value) {
-    try { window.localStorage.setItem(k, JSON.stringify(value)); }
-    catch (e) { storageFailed = true; }
-  }
-  function label(id, value) {
-    var node = document.getElementById(id);
-    if (node.textContent !== value) { node.textContent = value; }
-  }
-  function disable(id, value) {
-    var node = document.getElementById(id);
-    if (node.disabled !== value) { node.disabled = value; }
-  }
+  meter.id = 'meter'; meter.setAttribute('aria-hidden', 'true'); document.body.appendChild(meter);
+  function readStorage(k) { try { return JSON.parse(window.localStorage.getItem(k)); } catch (e) { return null; } }
+  function writeStorage(k, value) { try { window.localStorage.setItem(k, JSON.stringify(value)); } catch (e) { storageFailed = true; } }
+  function label(id, value) { var node = document.getElementById(id); if (node && node.textContent !== value) { node.textContent = value; } }
+  function disable(id, value) { var node = document.getElementById(id); if (node.disabled !== value) { node.disabled = value; } }
   var storedSize = readStorage(fontKey);
   if (typeof storedSize === 'number' && storedSize >= 0 && storedSize < sizes.length && storedSize % 1 === 0) { size = storedSize; }
-
   // Trim a deep clone: Range.cloneContents alone can lose ancestor anchors.
   function slice(block, start, end) {
     var clone = block.cloneNode(true);
@@ -62,6 +47,7 @@
     var result = [], children = container.children;
     for (var i = 0; i < children.length; i += 1) {
       var child = children[i];
+      if (child.getAttribute('data-block') === 'section' || (archive && child.tagName === 'H1')) { continue; }
       if (child.tagName === 'OL' || child.tagName === 'UL') {
         for (var j = 0; j < child.children.length; j += 1) {
           var list = child.cloneNode(false);
@@ -76,40 +62,89 @@
     }
     return result;
   }
+
   function anchorNow() { return pages[page] ? pages[page].anchor : null; }
   function remember() {
     if (mode === 'reader') {
       readingAnchor = anchorNow();
       writeStorage(key, { article: articles[active].id, block: readingAnchor.block, offset: readingAnchor.offset });
-    } else if (mode) { uiAnchors[mode] = anchorNow(); }
+    } else if (mode === 'contents' || mode === 'archive') { uiAnchors[mode] = anchorNow(); }
   }
   function heightNow() {
     var vv = window.visualViewport;
     return Math.floor(vv && vv.scale === 1 ? Math.min(window.innerHeight, vv.height) : window.innerHeight);
   }
-  function paginate(blocks, style, height, width, font) {
+  // Stable text weights give progress through the whole issue, independent of font and page count.
+  for (var ai = 0; ai < articles.length; ai += 1) {
+    var offsets = {}, children = articles[ai].children;
+    for (var ci = 0; ci < children.length; ci += 1) {
+      var id = children[ci].getAttribute('data-block');
+      if (id !== 'section') { offsets[id] = total; total += children[ci].textContent.length; }
+    }
+    weights.push(offsets);
+  }
+  var coverTitle = !archive ? cover.querySelector('h1') : null;
+  var coverIntro = !archive ? cover.querySelector('.intro') : null;
+  var originalTitle = coverTitle ? coverTitle.textContent : '';
+  var originalIntro = coverIntro ? coverIntro.textContent : '';
+  function fitCover() {
+    cover.className = 'cover'; coverTitle.style.fontSize = ''; coverTitle.textContent = originalTitle; coverIntro.textContent = originalIntro;
+    function overflow() { return cover.scrollHeight > cover.clientHeight + 1 || cover.scrollWidth > cover.clientWidth; }
+    if (lastHeight < 560 || overflow()) {
+      cover.className = 'cover compact'; coverIntro.textContent = coverIntro.getAttribute('data-short');
+    }
+    if (overflow()) { cover.className = 'cover compact tight'; }
+    if (overflow()) {
+      coverTitle.textContent = coverTitle.getAttribute('data-short'); coverIntro.textContent = coverIntro.getAttribute('data-tiny');
+    }
+    // Pathological 1000-character editorial fields still get a readable, single-screen preview.
+    if (overflow()) {
+      coverTitle.textContent = coverTitle.textContent.slice(0, 44).replace(/[\s.,;:]+$/, '') + '…';
+      coverIntro.textContent = coverIntro.textContent.slice(0, 32).replace(/[\s.,;:]+$/, '') + '…';
+      coverTitle.style.fontSize = '20px';
+    }
+    var saved = readStorage(key);
+    var start = cover.querySelector('[data-action="start"]');
+    start.firstChild.nodeValue = saved || readingAnchor ? 'Продолжить чтение ' : 'Читать выпуск ';
+  }
+  function syncSettings() {
+    if (!settings) { return; }
+    label('font-label', (size + 1) + ' / ' + sizes.length + ' · ' + sizes[size] + ' px');
+    settings.querySelector('.font-sample').style.fontSize = sizes[size] + 'px';
+    disable('smaller', size === 0); disable('larger', size === sizes.length - 1);
+    label('settings-status', storageFailed ? 'Хранение недоступно: настройки и позиция только до закрытия страницы.' : 'Настройки сохраняются на этом устройстве.');
+  }
+  function paginate(blocks, style, height, width, font, options) {
     meter.className = 'page ' + style;
     meter.style.width = width + 'px'; meter.style.fontSize = font + 'px'; meter.innerHTML = '';
-    var result = [], first = null;
+    var result = [], first = null, last = null;
+    options = options || {};
     function finish() {
       if (!meter.firstChild) { return; }
       var element = document.createElement('div');
       element.id = 'paper'; element.className = 'page ' + style;
       element.style.fontSize = font + 'px'; element.setAttribute('aria-label', 'Страница');
+      var used = meter.offsetHeight;
       while (meter.firstChild) { element.appendChild(meter.firstChild); }
-      result.push({ element: element, anchor: first }); first = null;
+      result.push({ element: element, anchor: first, end: last, used: used }); first = null;
     }
     function fits(candidate) {
       meter.appendChild(candidate);
-      var ok = meter.offsetHeight <= height - 2 && meter.scrollWidth <= width;
+      var ok = meter.offsetHeight <= (result.length === 0 && options.firstHeight ? options.firstHeight : height) - 2 && meter.scrollWidth <= width;
       meter.removeChild(candidate); return ok;
     }
-    function add(candidate, bi, offset) {
+    function add(candidate, bi, offset, end) {
       if (!first) { first = { block: blocks[bi].getAttribute('data-block'), offset: offset, index: bi }; }
+      last = { block: blocks[bi].getAttribute('data-block'), offset: end };
       meter.appendChild(candidate);
     }
-    for (var bi = 0; bi < blocks.length; bi += 1) {
-      var block = blocks[bi], value = block.textContent, start = 0;
+    function lines(candidate) {
+      meter.appendChild(candidate);
+      var number = candidate.offsetHeight / parseFloat(window.getComputedStyle(candidate).lineHeight);
+      meter.removeChild(candidate); return Math.round(number);
+    }
+    for (var bi = options.start ? options.start.index : 0; bi < blocks.length; bi += 1) {
+      var block = blocks[bi], value = block.textContent, start = options.start && bi === options.start.index ? options.start.offset : 0;
       var cuts = [], match, regex = /\S+\s*/g;
       while ((match = regex.exec(value))) { cuts.push(match.index + match[0].length); }
       if (!cuts.length) { continue; }
@@ -122,7 +157,7 @@
             meter.removeChild(whole);
             if (!together) { finish(); continue; }
           }
-          add(whole, bi, start); start = value.length;
+          add(whole, bi, start, value.length); start = value.length;
         } else {
           // Keep UI rows together if possible; oversized cards may still span pages.
           if (mode !== 'reader' && block.tagName !== 'P' && meter.firstChild) { finish(); continue; }
@@ -143,11 +178,39 @@
             }
             if (best === start) { best = start + 1; }
           }
-          add(slice(block, start, best), bi, start); start = best; finish();
+          if (block.tagName === 'P' && block.className.indexOf('source') < 0 && best < value.length) {
+            if (meter.firstChild && lines(slice(block, start, best)) < 2) { finish(); continue; }
+            // Avoid leaving a single line of a paragraph on the next page.
+            if (lines(slice(block, best, value.length)) < 2) {
+              var earlier = start;
+              lo = 0; hi = cuts.length - 1;
+              while (lo <= hi) {
+                mid = Math.floor((lo + hi) / 2); end = cuts[mid];
+                if (end <= start) { lo = mid + 1; continue; }
+                if (end >= best || lines(slice(block, end, value.length)) < 2) { hi = mid - 1; }
+                else { earlier = end; lo = mid + 1; }
+              }
+              if (earlier > start && lines(slice(block, start, earlier)) >= 2) { best = earlier; }
+              else if (meter.firstChild) { finish(); continue; }
+            }
+          }
+          add(slice(block, start, best), bi, start, best); start = best; finish();
         }
       }
     }
-    finish(); return result;
+    finish();
+    // Rebalance only a sparse final pair; the rest of the article stays untouched.
+    if (!options.start && result.length > 1) {
+      var tail = result[result.length - 1], previous = result[result.length - 2];
+      // Include trailing paragraph margins in the reserve; two visible lines should not escape balancing.
+      if (tail.used < height * .4 && previous.used > height * .4) {
+        var balanced = paginate(blocks, style, height, width, font, { start: previous.anchor, firstHeight: Math.floor((previous.used + tail.used) / 2) });
+        if (balanced.length === 2 && balanced[1].used > tail.used) {
+          result.splice(result.length - 2, 2, balanced[0], balanced[1]);
+        }
+      }
+    }
+    return result;
   }
   function selectAnchor(anchor, blocks) {
     page = 0;
@@ -162,52 +225,64 @@
     }
   }
   function draw() {
-    // One visible content replacement: move a ready page, with no layout measurements here.
     var nextPaper = pages[page].element;
     if (paper !== nextPaper) { viewport.replaceChild(nextPaper, paper); paper = nextPaper; }
     var first = page === 0 && (mode !== 'reader' || active === 0);
     var last = page === pages.length - 1 && (mode !== 'reader' || active === articles.length - 1);
-    disable('prev', first); disable('edge-prev', first);
-    disable('next', last); disable('edge-next', last);
-    var title = mode === 'reader' ? (active + 1) + ' / ' + articles.length : mode === 'cover' ? 'Обложка' : mode === 'contents' ? 'Оглавление' : 'Архив';
-    label('position', title + ' · Стр. ' + (page + 1) + ' из ' + pages.length);
+    disable('prev', first); disable('edge-prev', first); disable('next', last); disable('edge-next', last);
+    if (mode === 'reader') {
+      var end = pages[page].end;
+      var percent = Math.max(0, Math.min(100, Math.floor(((weights[active][end.block] || 0) + end.offset) * 100 / total)));
+      if (last) { percent = 100; } else { percent = Math.min(99, percent); }
+      label('progress-label', percent + '% выпуска');
+      label('position', 'Стр. ' + (page + 1) + '/' + pages.length + ' · Оглавление');
+      label('running-title', articles[active].querySelector('[data-block="section"]').textContent.replace(/^\d+ \/ /, '').replace(' · Демонстрационный материал', ' · Демо'));
+      label('reader-message', last ? 'Конец выпуска. До следующего утра.' : storageFailed ? 'Хранение недоступно: позиция только до закрытия страницы.' : '');
+    } else {
+      label('running-title', mode === 'contents' ? 'Горизонт / Оглавление' : 'Горизонт / Архив выпусков');
+      label('progress-label', mode === 'contents' ? 'К чтению →' : 'Свежий выпуск →');
+      label('position', 'Стр. ' + (page + 1) + '/' + pages.length);
+    }
     remember();
-    label('reader-message', storageFailed ? 'Хранение недоступно: позиция только до закрытия страницы.' : mode === 'reader' && last ? 'E-Ink · Конец выпуска. До следующего утра.' : 'E-Ink · без прокрутки');
   }
   function show(nextMode, anchor, last) {
-    if (mode !== nextMode) {
-      remember(); mode = nextMode;
-      edition.className = mode === 'reader' || mode === 'contents' ? 'reading' : 'browsing';
-      edition.setAttribute('data-screen', mode);
-      if (!archive) {
-        document.querySelector('.type-controls').hidden = mode !== 'reader';
-        document.getElementById('resume').hidden = mode === 'reader';
-        disable('home', mode === 'cover'); disable('contents', mode === 'contents');
-      }
+    if (mode !== nextMode) { remember(); mode = nextMode; }
+    edition.setAttribute('data-screen', mode);
+    if (mode === 'cover') {
+      reader.hidden = true; cover.hidden = false; fitCover(); return;
+    }
+    cover.hidden = true; reader.hidden = false;
+    toolbar.hidden = mode === 'reader' || mode === 'settings';
+    viewport.hidden = mode === 'settings';
+    if (settings) { settings.hidden = mode !== 'settings'; }
+    if (mode === 'settings') {
+      syncSettings(); label('running-title', 'Горизонт / Настройки');
+      label('progress-label', 'К чтению →'); label('position', 'Закрыть настройки');
+      disable('prev', true); disable('next', true); return;
     }
     var container = mode === 'reader' ? articles[active] : mode === 'contents' ? contents : cover;
-    var blocks = units(container), font = mode === 'reader' ? sizes[size] : 21;
+    var font = mode === 'reader' ? sizes[size] : 20;
     var style = mode === 'reader' ? 'article-page' : mode + '-page';
     var width = viewport.clientWidth, height = viewport.clientHeight;
     var signature = mode + ':' + width + ':' + height + ':' + font;
     var cached = mode === 'reader' ? articleCache : cache[mode];
     if (!cached || cached.signature !== signature || (mode === 'reader' && cached.article !== active)) {
-      cached = { signature: signature, article: active, pages: paginate(blocks, style, height, width, font) };
+      var blocks = units(container);
+      cached = { signature: signature, article: active, blocks: blocks, pages: paginate(blocks, style, height, width, font) };
       if (mode === 'reader') { articleCache = cached; } else { cache[mode] = cached; }
     }
-    pages = cached.pages; selectAnchor(anchor, blocks);
+    pages = cached.pages; selectAnchor(anchor, cached.blocks);
     if (last) { page = pages.length - 1; }
-    if (!archive) { disable('smaller', size === 0); disable('larger', size === sizes.length - 1); }
     draw();
   }
   function openArticle(index, anchor, last) {
     if (index < 0 || index >= articles.length) { return; }
     remember(); active = index;
-    // Prevent saving the old page with the newly selected article id.
     if (mode === 'reader') { mode = ''; }
     show('reader', anchor, last);
   }
   function move(direction) {
+    if (mode === 'cover' || mode === 'settings') { return; }
     if (page + direction >= 0 && page + direction < pages.length) { page += direction; draw(); }
     else if (mode === 'reader' && active + direction >= 0 && active + direction < articles.length) { openArticle(active + direction, null, direction < 0); }
   }
@@ -221,25 +296,51 @@
     openArticle(active, readingAnchor);
   }
   function showContents() { show('contents', uiAnchors.contents); }
-  viewport.addEventListener('click', function (event) {
+  var root = document.documentElement;
+  var fullscreenRequest = root.requestFullscreen || root.webkitRequestFullscreen || root.webkitRequestFullScreen;
+  var fullscreenAvailable = fullscreenRequest && (root.requestFullscreen ? document.fullscreenEnabled !== false : document.webkitFullscreenEnabled !== false);
+  function fullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement; }
+  function fullscreenFailure() { label('settings-status', 'Браузер не включил полный экран. Можно продолжать чтение.'); }
+  function syncFullscreen() {
+    var buttons = document.querySelectorAll('[data-action="fullscreen"]');
+    for (var i = 0; i < buttons.length; i += 1) {
+      buttons[i].hidden = !fullscreenAvailable;
+      buttons[i].textContent = fullscreenElement() ? 'Выйти из полного экрана' : 'На весь экран ↗';
+    }
+  }
+  function toggleFullscreen() {
+    try {
+      var result;
+      if (fullscreenElement()) {
+        var exit = document.fullscreenElement ? document.exitFullscreen : document.webkitExitFullscreen || document.webkitCancelFullScreen || document.exitFullscreen;
+        if (exit) { result = exit.call(document); }
+      } else if (fullscreenAvailable) { result = fullscreenRequest.call(root); }
+      if (result && result.then) { result.then(null, fullscreenFailure); }
+    } catch (e) { fullscreenFailure(); }
+  }
+  edition.addEventListener('click', function (event) {
     var node = event.target;
-    while (node && node !== viewport) {
+    while (node && node !== edition) {
       if (node.hasAttribute('data-article')) { event.preventDefault(); openArticle(Number(node.getAttribute('data-article'))); return; }
-      if (node.getAttribute('data-action') === 'start') { event.preventDefault(); restore(); return; }
-      if (node.getAttribute('data-action') === 'back') { event.preventDefault(); openArticle(active, readingAnchor); return; }
+      var action = node.getAttribute('data-action');
+      if (action === 'start') { event.preventDefault(); restore(); return; }
+      if (action === 'toc') { event.preventDefault(); showContents(); return; }
+      if (action === 'settings') { event.preventDefault(); show('settings'); return; }
+      if (action === 'fullscreen') { event.preventDefault(); toggleFullscreen(); return; }
       node = node.parentNode;
     }
   });
   document.getElementById('prev').onclick = document.getElementById('edge-prev').onclick = function () { move(-1); };
   document.getElementById('next').onclick = document.getElementById('edge-next').onclick = function () { move(1); };
+  document.getElementById('contents').onclick = function () {
+    if (archive) { window.location.href = '../index.html'; }
+    else if (mode === 'reader') { showContents(); } else { restore(); }
+  };
   if (!archive) {
-    document.getElementById('contents').onclick = showContents;
-    document.getElementById('home').onclick = function () { show('cover', uiAnchors.cover); };
-    document.getElementById('resume').onclick = restore;
+    document.getElementById('home').onclick = function () { show('cover'); };
     var resizeFont = function (delta) {
-      var anchor = anchorNow();
       size = Math.max(0, Math.min(sizes.length - 1, size + delta));
-      writeStorage(fontKey, size); show('reader', anchor);
+      writeStorage(fontKey, size); articleCache = null; syncSettings();
     };
     document.getElementById('smaller').onclick = function () { resizeFont(-1); };
     document.getElementById('larger').onclick = function () { resizeFont(1); };
@@ -248,7 +349,10 @@
     if (event.altKey || event.ctrlKey || event.metaKey) { return; }
     if (event.keyCode === 39 || event.keyCode === 34) { event.preventDefault(); move(1); }
     if (event.keyCode === 37 || event.keyCode === 33) { event.preventDefault(); move(-1); }
-    if (!archive && event.keyCode === 27 && mode === 'reader') { event.preventDefault(); showContents(); }
+    if (!archive && event.keyCode === 27 && !fullscreenElement()) {
+      if (mode === 'reader') { event.preventDefault(); showContents(); }
+      else if (mode === 'settings') { event.preventDefault(); restore(); }
+    }
     if (event.keyCode === 32 && event.target.tagName !== 'BUTTON' && event.target.tagName !== 'A') { event.preventDefault(); }
   });
   // Non-passive fallback is needed by older Android; two-finger browser zoom stays available.
@@ -272,18 +376,22 @@
       var width = edition.clientWidth, height = heightNow();
       if (width === lastWidth && height === lastHeight) { return; }
       lastWidth = width; lastHeight = height; edition.style.height = height + 'px';
-      var anchor = anchorNow(); cache = {}; articleCache = null; show(mode, anchor);
+      var anchor = mode === 'reader' || mode === 'contents' || mode === 'archive' ? anchorNow() : null;
+      cache = {}; articleCache = null; show(mode, anchor);
     }, 100);
   }
   window.addEventListener('resize', resize);
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', function () { if (window.visualViewport.scale === 1) { resize(); } });
   }
-  // Without JS, the ordinary source document and print/EPUB links remain available.
-  cover.hidden = true; reader.hidden = false;
-  document.documentElement.className = 'eink';
-  document.documentElement.setAttribute('data-eink', 'true');
+  function fullscreenChange() { syncFullscreen(); resize(); }
+  document.addEventListener('fullscreenchange', fullscreenChange);
+  document.addEventListener('webkitfullscreenchange', fullscreenChange);
+  document.addEventListener('fullscreenerror', fullscreenFailure);
+  document.addEventListener('webkitfullscreenerror', fullscreenFailure);
+  document.documentElement.className = 'eink'; document.documentElement.setAttribute('data-eink', 'true');
   lastHeight = heightNow(); lastWidth = edition.clientWidth; edition.style.height = lastHeight + 'px';
+  syncFullscreen();
   if (archive) { show('archive'); }
   else {
     var hash = window.location.hash.replace('#read-', ''), found = false;
