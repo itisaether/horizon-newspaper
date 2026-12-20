@@ -12,6 +12,36 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.*;
 
 public class DeviceSmokeTest extends InstrumentationTestCase {
+    public void testMainControlsFitAvailableViewport() throws Exception {
+        HorizonApp app = (HorizonApp) getInstrumentation().getTargetContext().getApplicationContext();
+        long deadline = System.currentTimeMillis() + 45000;
+        while (app.busy && System.currentTimeMillis() < deadline) Thread.sleep(100);
+        OwnedIssue previous = app.local;
+        app.local = new OwnedIssue(new Issue("2026-12-19", "Тест", "issues/2026-12-19.epub", true), "test-only", "", "", "");
+        MainActivity activity = (MainActivity) getInstrumentation().startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            getInstrumentation().waitForIdleSync();
+            getInstrumentation().runOnMainSync(() -> {
+                android.view.ViewGroup content = activity.findViewById(android.R.id.content);
+                assertControls(content.getChildAt(0), activity.getResources().getDisplayMetrics().density);
+            });
+        } finally { app.local = previous; getInstrumentation().runOnMainSync(activity::finish); }
+    }
+    private void assertControls(android.view.View view, float density) {
+        if (view.getVisibility() != android.view.View.VISIBLE) return;
+        if (view instanceof android.widget.Button) {
+            android.graphics.Rect visible = new android.graphics.Rect();
+            assertTrue("Button is visible", view.getGlobalVisibleRect(visible));
+            assertTrue("Button height is not clipped", visible.height() >= view.getHeight());
+            assertTrue("Button width is not clipped", visible.width() >= view.getWidth());
+            assertTrue("Touch target >=44 dp", view.getHeight() / density >= 44);
+            assertFalse("No animated button background", view.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) assertControls(group.getChildAt(i), density);
+        }
+    }
     public void testBooksExportAndCrossUidFileProviderRead() throws Exception {
         HorizonApp app = (HorizonApp) getInstrumentation().getTargetContext().getApplicationContext();
         long deadline = System.currentTimeMillis() + 45000;

@@ -38,6 +38,16 @@ jobs:
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb shell pm grant io.github.itisaether.horizon android.permission.READ_EXTERNAL_STORAGE
             adb shell pm grant io.github.itisaether.horizon android.permission.WRITE_EXTERNAL_STORAGE
+            adb shell wm size 600x800
+            adb shell wm density 160
+            adb shell am start -W -n io.github.itisaether.horizon/.MainActivity
+            sleep 3
+            adb exec-out screencap -p > android/app/build/reports/api27-normal.png
+            cd android && ./gradlew connectedDebugAndroidTest
+            adb shell wm density 320
+            adb shell am start -W -n io.github.itisaether.horizon/.MainActivity
+            sleep 3
+            adb exec-out screencap -p > android/app/build/reports/api27-dense.png
             cd android && ./gradlew connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         if: always()

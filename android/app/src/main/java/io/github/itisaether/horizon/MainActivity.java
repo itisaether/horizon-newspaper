@@ -26,7 +26,7 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
     private CheckBox keep;
     private boolean resumed, accessInFlight;
     private Issue retryIssue;
-    private boolean compact;
+    private boolean compact, dense;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); app = (HorizonApp) getApplication();
@@ -36,26 +36,31 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         }
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         compact = getResources().getDisplayMetrics().heightPixels / getResources().getDisplayMetrics().density < 600;
+        dense = getResources().getDisplayMetrics().heightPixels / getResources().getDisplayMetrics().density < 500;
         LinearLayout root = column(); root.setPadding(dp(18), dp(compact ? 8 : 20), dp(18), dp(12)); root.setBackgroundColor(Color.WHITE);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             // Required for target 35 on newer devices; Android 8.1 receives normal system-bar insets.
             if (Build.VERSION.SDK_INT >= 35) view.setPadding(dp(18) + insets.getSystemWindowInsetLeft(), dp(8) + insets.getSystemWindowInsetTop(), dp(18) + insets.getSystemWindowInsetRight(), dp(12) + insets.getSystemWindowInsetBottom());
             return insets;
         });
-        TextView logo = text("Горизонт.", compact ? 38 : 50, true); logo.setTypeface(Typeface.SERIF, Typeface.BOLD); root.addView(logo);
+        TextView logo = text("Горизонт.", dense ? 32 : compact ? 38 : 50, true); logo.setTypeface(Typeface.SERIF, Typeface.BOLD); root.addView(logo);
         date = text("Ежедневная цифровая газета", 13, false); root.addView(date); divider(root);
-        title = text("Свежий выпуск", compact ? 22 : 27, true); title.setTypeface(Typeface.SERIF, Typeface.BOLD); title.setMaxLines(compact ? 2 : 3); title.setEllipsize(TextUtils.TruncateAt.END); add(root, title, compact ? 8 : 16);
-        status = text(app.status, compact ? 14 : 16, false); status.setMaxLines(3); status.setMinLines(2); add(root, status, 10);
+        title = text("Свежий выпуск", dense ? 20 : compact ? 22 : 27, true); title.setTypeface(Typeface.SERIF, Typeface.BOLD); title.setMaxLines(compact ? 2 : 3); title.setEllipsize(TextUtils.TruncateAt.END); add(root, title, dense ? 4 : compact ? 8 : 16);
+        status = text(app.status, compact ? 14 : 16, false); status.setMaxLines(dense ? 2 : 3); status.setMinLines(dense ? 1 : 2); add(root, status, dense ? 6 : 10);
         View space = new View(this); root.addView(space, new LinearLayout.LayoutParams(-1, 0, 1));
-        primary = button("Получить и читать", true); primary.setOnClickListener(v -> app.receiveAndRead()); add(root, primary, 10);
-        saved = button("Открыть сохранённый", false); saved.setOnClickListener(v -> app.openLocal()); add(root, saved, 4);
+        primary = button("Получить и читать", true); primary.setOnClickListener(v -> app.receiveAndRead()); add(root, primary, dense ? 6 : 10);
+        saved = button("Открыть сохранённый", false); saved.setOnClickListener(v -> app.openLocal()); if (!dense) add(root, saved, 4);
         LinearLayout actions = new LinearLayout(this); archive = button("Архив", false); settings = button("Настройки", false);
+        if (dense) { saved.setTextSize(12); archive.setTextSize(12); settings.setTextSize(12); actions.addView(saved, new LinearLayout.LayoutParams(0, -2, 1)); }
         actions.addView(archive, new LinearLayout.LayoutParams(0, -2, 1)); actions.addView(settings, new LinearLayout.LayoutParams(0, -2, 1)); add(root, actions, 4);
         archive.setOnClickListener(v -> showArchive(0)); settings.setOnClickListener(v -> showSettings());
         keep = new CheckBox(this); keep.setText("Хранить только последний выпуск"); keep.setTextSize(14); keep.setTextColor(Color.BLACK); keep.setMinHeight(dp(44)); keep.setPadding(0, 4, 0, 0);
         keep.setButtonDrawable(checkDrawable()); keep.setStateListAnimator(null); keep.setChecked(app.keepLatest());
+        keep.setBackgroundColor(Color.TRANSPARENT);
         keep.setOnCheckedChangeListener((view, checked) -> app.prefs.edit().putBoolean("keepLatest", checked).apply()); add(root, keep, 6);
+        if (dense) keep.setVisibility(View.GONE);
         folder = text("Папка: Books", 11, false); folder.setMaxLines(2); folder.setEllipsize(TextUtils.TruncateAt.MIDDLE); add(root, folder, 4);
+        if (dense) folder.setVisibility(View.GONE);
         setContentView(root); render();
     }
     @Override protected void onResume() { super.onResume(); resumed = true; app.listener = this; changed(); }
@@ -82,23 +87,26 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         primary.setEnabled(!app.busy || (app.refreshing && !app.readWhenReady));
         setText(primary, app.readWhenReady ? "Проверяем выпуск…" : app.busy && !app.refreshing ? "Получаем выпуск…" : "Получить и читать");
         saved.setVisibility(app.local == null ? View.GONE : View.VISIBLE);
-        if (app.local != null) setText(saved, "Открыть сохранённый · " + date(app.local.issue.id));
+        if (app.local != null) setText(saved, dense ? "Сохранённый" : "Открыть сохранённый · " + date(app.local.issue.id));
         archive.setEnabled(!app.busy && app.manifest != null); settings.setEnabled(!app.busy);
         keep.setEnabled(!app.busy);
         String path = app.prefs.getString("folder", "");
         setText(folder, path.isEmpty() ? "Папка: Books" : "Папка: " + Uri.decode(path.substring(path.lastIndexOf('/') + 1)));
     }
     private void showSettings() {
-        String[] items = {"Выбрать другую папку", "Сохранять в Books", "Выбрать читалку", "Проверить свежий выпуск"};
+        String[] items = {"Папка сохранения", "Выбрать читалку", "Только последний — " + (app.keepLatest() ? "вкл." : "выкл."), "Проверить свежий выпуск"};
         new AlertDialog.Builder(this).setTitle("Настройки «Горизонта»").setItems(items, (dialog, index) -> {
-            if (index == 0) { retryIssue = null; accessInFlight = true; chooseFolder(); }
-            else if (index == 1) {
-                app.prefs.edit().remove("folder").apply(); app.status = Build.VERSION.SDK_INT <= 28 ? "Следующие выпуски будут сохранены в Books" : "При следующей загрузке выберите Books в системном диалоге"; render();
-            } else if (index == 2) {
+            if (index == 0) {
+                new AlertDialog.Builder(this).setTitle("Папка для EPUB").setItems(new String[]{"Books", "Выбрать другую папку"}, (d, which) -> {
+                    if (which == 0) { app.prefs.edit().remove("folder").apply(); app.status = Build.VERSION.SDK_INT <= 28 ? "Следующие выпуски будут сохранены в Books" : "При следующей загрузке выберите Books в системном диалоге"; render(); }
+                    else { retryIssue = null; accessInFlight = true; chooseFolder(); }
+                }).setNegativeButton("Закрыть", null).show();
+            } else if (index == 1) {
                 app.prefs.edit().remove("reader").apply();
                 if (app.local != null) new ReaderOpener(this, app).open(app.local, true);
                 else { app.status = "Выбор читалки появится после получения EPUB"; render(); }
-            } else app.refresh();
+            } else if (index == 2) { keep.setChecked(!app.keepLatest()); app.status = "Режим хранения изменён; файлы сейчас не удаляются."; render(); }
+            else app.refresh();
         }).setNegativeButton("Закрыть", null).show();
     }
     private void chooseFolder() {
