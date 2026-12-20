@@ -21,10 +21,14 @@ public class DeviceSmokeTest extends InstrumentationTestCase {
         MainActivity activity = (MainActivity) getInstrumentation().startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try {
             getInstrumentation().waitForIdleSync();
+            AtomicReference<Throwable> failure = new AtomicReference<>();
             getInstrumentation().runOnMainSync(() -> {
-                android.view.ViewGroup content = activity.findViewById(android.R.id.content);
-                assertControls(content.getChildAt(0), activity.getResources().getDisplayMetrics().density);
+                try {
+                    android.view.ViewGroup content = activity.findViewById(android.R.id.content);
+                    assertControls(content.getChildAt(0), activity.getResources().getDisplayMetrics().density);
+                } catch (Throwable problem) { failure.set(problem); }
             });
+            if (failure.get() != null) throw new AssertionError(failure.get());
         } finally { app.local = previous; getInstrumentation().runOnMainSync(activity::finish); }
     }
     private void assertControls(android.view.View view, float density) {
@@ -34,7 +38,7 @@ public class DeviceSmokeTest extends InstrumentationTestCase {
             assertTrue("Button is visible", view.getGlobalVisibleRect(visible));
             assertTrue("Button height is not clipped", visible.height() >= view.getHeight());
             assertTrue("Button width is not clipped", visible.width() >= view.getWidth());
-            assertTrue("Touch target >=44 dp", view.getHeight() / density >= 44);
+            assertTrue("Touch target >=44 dp: " + ((android.widget.Button) view).getText() + ", height=" + view.getHeight() + ", density=" + density, view.getHeight() / density >= 44);
             assertFalse("No animated button background", view.getBackground() instanceof android.graphics.drawable.RippleDrawable);
         }
         if (view instanceof android.view.ViewGroup) {

@@ -33,6 +33,8 @@ jobs:
           api-level: 27
           target: google_apis
           arch: x86
+          avd-name: horizon-api27
+          pre-emulator-launch-script: python android/scripts/configure_test_avd.py
           disable-animations: true
           script: |
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk

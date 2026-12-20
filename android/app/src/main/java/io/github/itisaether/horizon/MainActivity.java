@@ -54,8 +54,10 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         if (dense) { saved.setTextSize(12); archive.setTextSize(12); settings.setTextSize(12); actions.addView(saved, new LinearLayout.LayoutParams(0, -2, 1)); }
         actions.addView(archive, new LinearLayout.LayoutParams(0, -2, 1)); actions.addView(settings, new LinearLayout.LayoutParams(0, -2, 1)); add(root, actions, 4);
         archive.setOnClickListener(v -> showArchive(0)); settings.setOnClickListener(v -> showSettings());
-        keep = new CheckBox(this); keep.setText("Хранить только последний выпуск"); keep.setTextSize(14); keep.setTextColor(Color.BLACK); keep.setMinHeight(dp(44)); keep.setPadding(0, 4, 0, 0);
+        keep = new CheckBox(this); keep.setText("Хранить только последний выпуск"); keep.setTextSize(14); keep.setTextColor(Color.BLACK); keep.setMinHeight(dp(44)); keep.setMinimumHeight(dp(44)); keep.setPadding(0, 4, 0, 0);
         keep.setButtonDrawable(checkDrawable()); keep.setStateListAnimator(null); keep.setChecked(app.keepLatest());
+        // CompoundButton.setButtonDrawable resets TextView's min height to the drawable height on API 27.
+        keep.setMinHeight(dp(44)); keep.setMinimumHeight(dp(44));
         keep.setBackgroundColor(Color.TRANSPARENT);
         keep.setOnCheckedChangeListener((view, checked) -> app.prefs.edit().putBoolean("keepLatest", checked).apply()); add(root, keep, 6);
         if (dense) keep.setVisibility(View.GONE);
@@ -95,7 +97,7 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
     }
     private void showSettings() {
         String[] items = {"Папка сохранения", "Выбрать читалку", "Только последний — " + (app.keepLatest() ? "вкл." : "выкл."), "Проверить свежий выпуск"};
-        new AlertDialog.Builder(this).setTitle("Настройки «Горизонта»").setItems(items, (dialog, index) -> {
+        new AlertDialog.Builder(this).setTitle("Настройки").setItems(items, (dialog, index) -> {
             if (index == 0) {
                 new AlertDialog.Builder(this).setTitle("Папка для EPUB").setItems(new String[]{"Books", "Выбрать другую папку"}, (d, which) -> {
                     if (which == 0) { app.prefs.edit().remove("folder").apply(); app.status = Build.VERSION.SDK_INT <= 28 ? "Следующие выпуски будут сохранены в Books" : "При следующей загрузке выберите Books в системном диалоге"; render(); }
