@@ -37,14 +37,16 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         compact = getResources().getDisplayMetrics().heightPixels / getResources().getDisplayMetrics().density < 600;
         dense = getResources().getDisplayMetrics().heightPixels / getResources().getDisplayMetrics().density < 500;
-        LinearLayout root = column(); root.setPadding(dp(18), dp(compact ? 8 : 20), dp(18), dp(12)); root.setBackgroundColor(Color.WHITE);
+        LinearLayout root = column(); root.setPadding(dp(18), dp(dense ? 4 : compact ? 8 : 20), dp(18), dp(dense ? 6 : 12)); root.setBackgroundColor(Color.WHITE);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             // Required for target 35 on newer devices; Android 8.1 receives normal system-bar insets.
             if (Build.VERSION.SDK_INT >= 35) view.setPadding(dp(18) + insets.getSystemWindowInsetLeft(), dp(8) + insets.getSystemWindowInsetTop(), dp(18) + insets.getSystemWindowInsetRight(), dp(12) + insets.getSystemWindowInsetBottom());
             return insets;
         });
-        TextView logo = text("Горизонт.", dense ? 32 : compact ? 38 : 50, true); logo.setTypeface(Typeface.SERIF, Typeface.BOLD); root.addView(logo);
-        date = text("Ежедневная цифровая газета", 13, false); root.addView(date); divider(root);
+        TextView logo = text("Горизонт.", dense ? 28 : compact ? 38 : 50, true); logo.setTypeface(Typeface.SERIF, Typeface.BOLD); root.addView(logo);
+        date = text("Ежедневная цифровая газета", dense ? 11 : 13, false);
+        if (dense) { date.setMaxLines(1); date.setEllipsize(TextUtils.TruncateAt.END); }
+        root.addView(date); divider(root);
         title = text("Свежий выпуск", dense ? 20 : compact ? 22 : 27, true); title.setTypeface(Typeface.SERIF, Typeface.BOLD); title.setMaxLines(compact ? 2 : 3); title.setEllipsize(TextUtils.TruncateAt.END); add(root, title, dense ? 4 : compact ? 8 : 16);
         status = text(app.status, compact ? 14 : 16, false); status.setMaxLines(dense ? 2 : 3); status.setMinLines(dense ? 1 : 2); add(root, status, dense ? 6 : 10);
         View space = new View(this); root.addView(space, new LinearLayout.LayoutParams(-1, 0, 1));
