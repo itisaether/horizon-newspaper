@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' }
+
+def keyPath = System.getenv('HORIZON_KEYSTORE')
+android {
+    namespace 'io.github.itisaether.horizon'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.itisaether.horizon'
+        minSdk 27
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+    signingConfigs {
+        if (keyPath) {
+            release {
+                storeFile file(keyPath)
+                storePassword System.getenv('HORIZON_STORE_PASSWORD')
+                keyAlias 'horizon'
+                keyPassword System.getenv('HORIZON_KEY_PASSWORD')
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keyPath) { signingConfig signingConfigs.release }
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    testOptions { unitTests.returnDefaultValues = true }
+    lint { abortOnError true }
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+    doFirst { if (!keyPath) { throw new GradleException('Release needs HORIZON_KEYSTORE and signing passwords; never generate a replacement key for an update.') } }
+}
+dependencies {
+    implementation 'androidx.core:core:1.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    androidTestCompileOnly files("${android.sdkDirectory}/platforms/android-35/optional/android.test.runner.jar", "${android.sdkDirectory}/platforms/android-35/optional/android.test.base.jar")
+    androidTestCompileOnly 'junit:junit:4.13.2'
+}
+tasks.withType(Test).configureEach { systemProperty 'horizon.site', rootProject.file('../_site').absolutePath }

@@ -3,3 +3,9 @@ __pycache__/
 *.pyc
 node_modules/
 test-results/
+android/.gradle/
+android/**/build/
+android/local.properties
+android/signing.properties
+*.jks
+*.keystore

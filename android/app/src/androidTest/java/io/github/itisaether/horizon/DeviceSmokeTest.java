@@ -1,0 +1,67 @@
+package io.github.itisaether.horizon;
+
+import android.content.*;
+import android.os.Build;
+import android.test.InstrumentationTestCase;
+import io.github.itisaether.horizon.core.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.*;
+
+public class DeviceSmokeTest extends InstrumentationTestCase {
+    public void testBooksExportAndCrossUidFileProviderRead() throws Exception {
+        HorizonApp app = (HorizonApp) getInstrumentation().getTargetContext().getApplicationContext();
+        long deadline = System.currentTimeMillis() + 45000;
+        while (app.busy && System.currentTimeMillis() < deadline) Thread.sleep(100);
+        assertFalse("Initial refresh finished", app.busy);
+        assertEquals("Smoke run targets Android 8.1", 27, Build.VERSION.SDK_INT);
+        String oldReader = app.prefs.getString("reader", ""), oldFolder = app.prefs.getString("folder", "");
+        Repository previous = app.repository;
+        File catalog = new File(app.getFilesDir(), "smoke-catalog.json"); catalog.delete();
+        String token = app.prefs.getString("installToken", "");
+        Repository repository = new Repository(new File(app.getFilesDir(), "editions"), new FileCatalog(catalog), (url, target, progress) -> fixture(target), token);
+        app.prefs.edit().remove("folder").putString("reader", new ComponentName(getInstrumentation().getContext().getPackageName(), ProbeReader.class.getName()).flattenToString()).commit();
+        AndroidStorage storage = new AndroidStorage(app); OwnedIssue result = null; MainActivity activity = null;
+        CountDownLatch read = new CountDownLatch(1); AtomicReference<Intent> received = new AtomicReference<>();
+        BroadcastReceiver receiver = new BroadcastReceiver() { @Override public void onReceive(Context context, Intent intent) { received.set(intent); read.countDown(); } };
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, new IntentFilter(ProbeReader.ACTION), Context.RECEIVER_EXPORTED);
+        else app.registerReceiver(receiver, new IntentFilter(ProbeReader.ACTION));
+        try {
+            Issue issue = new Issue("2026-12-19", "Тест EPUB", "issues/2026-12-19.epub", true);
+            result = repository.obtain(issue, false, storage, text -> { }).file;
+            assertTrue("Actual public Books file exists", new File(result.scanPath).isFile());
+            assertEquals(result.hash, EpubVerifier.verify(new File(result.scanPath)));
+            storage.scan(result.scanPath); app.repository = repository;
+            Intent launch = new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity = (MainActivity) getInstrumentation().startActivitySync(launch);
+            MainActivity current = activity; OwnedIssue owned = result;
+            getInstrumentation().runOnMainSync(() -> new ReaderOpener(current, app).open(owned, false));
+            assertTrue("External reader received ACTION_VIEW", read.await(20, TimeUnit.SECONDS));
+            assertEquals(received.get().getStringExtra("error"), repository.privateFile(result).length(), received.get().getIntExtra("bytes", -1));
+            assertTrue(received.get().getStringExtra("uri").startsWith("content://io.github.itisaether.horizon.files/editions/"));
+            assertTrue((received.get().getIntExtra("flags", 0) & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
+        } finally {
+            app.unregisterReceiver(receiver); app.repository = previous;
+            app.prefs.edit().putString("reader", oldReader).putString("folder", oldFolder).commit();
+            if (activity != null) { MainActivity current = activity; getInstrumentation().runOnMainSync(current::finish); }
+            if (result != null) { storage.removeOwned(result); repository.privateFile(result).delete(); }
+            catalog.delete();
+        }
+    }
+    private static void fixture(File target) throws IOException {
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(target))) {
+            item(zip, "mimetype", "application/epub+zip");
+            item(zip, "META-INF/container.xml", "<container xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"content.opf\"/></rootfiles></container>");
+            item(zip, "content.opf", "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\"><metadata/><manifest><item id=\"c\" href=\"chapter.xhtml\" media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"c\"/></spine></package>");
+            item(zip, "chapter.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Test</title></head><body><p>Horizon</p></body></html>");
+        }
+    }
+    private static void item(ZipOutputStream zip, String path, String content) throws IOException {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8); CRC32 crc = new CRC32(); crc.update(bytes);
+        ZipEntry entry = new ZipEntry(path); entry.setMethod(ZipEntry.STORED); entry.setSize(bytes.length); entry.setCompressedSize(bytes.length); entry.setCrc(crc.getValue());
+        zip.putNextEntry(entry); zip.write(bytes); zip.closeEntry();
+    }
+}
