@@ -15,12 +15,16 @@ public class DeviceSmokeTest extends InstrumentationTestCase {
     public void testMainControlsFitAvailableViewport() throws Exception {
         HorizonApp app = (HorizonApp) getInstrumentation().getTargetContext().getApplicationContext();
         long deadline = System.currentTimeMillis() + 45000;
-        while (app.busy && System.currentTimeMillis() < deadline) Thread.sleep(100);
+        while ((!app.initialized || app.busy) && System.currentTimeMillis() < deadline) Thread.sleep(100);
+        assertTrue("Application initialized", app.initialized);
         OwnedIssue previous = app.local;
         app.local = new OwnedIssue(new Issue("2026-12-19", "Тест", "issues/2026-12-19.epub", true), "test-only", "", "", "");
         MainActivity activity = (MainActivity) getInstrumentation().startActivitySync(new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         try {
             getInstrumentation().waitForIdleSync();
+            CountDownLatch frame = new CountDownLatch(1);
+            getInstrumentation().runOnMainSync(() -> activity.findViewById(android.R.id.content).postOnAnimation(frame::countDown));
+            assertTrue("First layout completed", frame.await(5, TimeUnit.SECONDS));
             AtomicReference<Throwable> failure = new AtomicReference<>();
             getInstrumentation().runOnMainSync(() -> {
                 try {
@@ -36,8 +40,8 @@ public class DeviceSmokeTest extends InstrumentationTestCase {
         if (view instanceof android.widget.Button) {
             android.graphics.Rect visible = new android.graphics.Rect();
             assertTrue("Button is visible", view.getGlobalVisibleRect(visible));
-            assertTrue("Button height is not clipped", visible.height() >= view.getHeight());
-            assertTrue("Button width is not clipped", visible.width() >= view.getWidth());
+            assertTrue("Button height is not clipped: " + ((android.widget.Button) view).getText() + ", height=" + view.getHeight() + ", rect=" + visible, visible.height() >= view.getHeight());
+            assertTrue("Button width is not clipped: " + ((android.widget.Button) view).getText() + ", width=" + view.getWidth() + ", rect=" + visible, visible.width() >= view.getWidth());
             assertTrue("Touch target >=44 dp: " + ((android.widget.Button) view).getText() + ", height=" + view.getHeight() + ", density=" + density, view.getHeight() / density >= 44);
             assertFalse("No animated button background", view.getBackground() instanceof android.graphics.drawable.RippleDrawable);
         }
@@ -49,7 +53,8 @@ public class DeviceSmokeTest extends InstrumentationTestCase {
     public void testBooksExportAndCrossUidFileProviderRead() throws Exception {
         HorizonApp app = (HorizonApp) getInstrumentation().getTargetContext().getApplicationContext();
         long deadline = System.currentTimeMillis() + 45000;
-        while (app.busy && System.currentTimeMillis() < deadline) Thread.sleep(100);
+        while ((!app.initialized || app.busy) && System.currentTimeMillis() < deadline) Thread.sleep(100);
+        assertTrue("Application initialized", app.initialized);
         assertFalse("Initial refresh finished", app.busy);
         assertEquals("Smoke run targets Android 8.1", 27, Build.VERSION.SDK_INT);
         String oldReader = app.prefs.getString("reader", ""), oldFolder = app.prefs.getString("folder", "");

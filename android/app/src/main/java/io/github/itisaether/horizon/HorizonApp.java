@@ -21,6 +21,7 @@ public final class HorizonApp extends Application {
     Issue accessIssue;
     boolean needPermission, refreshing, readWhenReady, autoOpen;
     volatile boolean busy;
+    volatile boolean initialized;
     Issue afterRefresh;
     String status = "Проверяем свежий выпуск…";
     Listener listener;
@@ -34,6 +35,7 @@ public final class HorizonApp extends Application {
             repository = new Repository(new File(getFilesDir(), "editions"), new FileCatalog(new File(getFilesDir(), "catalog.json")), network, token);
         } catch (IOException e) { status = "Не удалось открыть хранилище приложения"; }
         refresh();
+        initialized = true;
     }
     Issue current() { return manifest != null ? manifest.latest : local != null ? local.issue : null; }
     boolean keepLatest() { return prefs.getBoolean("keepLatest", true); }
