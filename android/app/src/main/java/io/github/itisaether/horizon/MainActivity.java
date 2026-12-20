@@ -52,7 +52,10 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         View space = new View(this); root.addView(space, new LinearLayout.LayoutParams(-1, 0, 1));
         primary = button("Получить и читать", true); primary.setOnClickListener(v -> app.receiveAndRead()); add(root, primary, dense ? 6 : 10);
         saved = button("Открыть сохранённый", false); saved.setOnClickListener(v -> app.openLocal()); if (!dense) add(root, saved, 4);
-        LinearLayout actions = new LinearLayout(this); archive = button("Архив", false); settings = button("Настройки", false);
+        LinearLayout actions = new LinearLayout(this);
+        // A two-line saved label must not be shifted below the row by baseline alignment.
+        actions.setBaselineAligned(false);
+        archive = button("Архив", false); settings = button("Настройки", false);
         if (dense) { saved.setTextSize(12); archive.setTextSize(12); settings.setTextSize(12); actions.addView(saved, new LinearLayout.LayoutParams(0, -2, 1)); }
         actions.addView(archive, new LinearLayout.LayoutParams(0, -2, 1)); actions.addView(settings, new LinearLayout.LayoutParams(0, -2, 1)); add(root, actions, 4);
         archive.setOnClickListener(v -> showArchive(0)); settings.setOnClickListener(v -> showSettings());
