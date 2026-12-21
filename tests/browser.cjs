@@ -6,6 +6,16 @@ const http = require('node:http');
 const { chromium } = require('playwright');
 const acorn = require('acorn');
 const root = path.resolve(__dirname, '..');
+const { execFileSync } = require('node:child_process');
+execFileSync(process.env.PYTHON || 'python', [path.join(__dirname, 'browser_fixtures.py')], { cwd: root });
+const fixtureRoot = path.join(root, 'test-results/browser-fixtures');
+const fixtures = JSON.parse(fs.readFileSync(path.join(fixtureRoot, 'cases.json'), 'utf8'));
+const manifest = JSON.parse(fs.readFileSync(path.join(root, '_site/manifest.json'), 'utf8'));
+const latest = manifest.issues.find(issue => issue.id === manifest.latest);
+assert.ok(latest, 'manifest.latest exists');
+const issue = JSON.parse(fs.readFileSync(path.join(root, '_site/issues', latest.id + '.json'), 'utf8'));
+const articleIds = issue.articles.map(article => article.id);
+const articleCount = articleIds.length;
 acorn.parse(fs.readFileSync(path.join(root, 'assets/reader.js'), 'utf8'), { ecmaVersion: 5 });
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.epub': 'application/epub+zip' };
 const server = http.createServer((req, res) => {
@@ -19,13 +29,16 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/horizon-newspaper/stress-archive/') {
     const original = fs.readFileSync(path.join(root, '_site/archive/index.html'), 'utf8');
-    const cards = Array.from({ length: 24 }, (_, i) => `<li><a class="issue-link" href="../issues/2026-12-19.html"><span class="archive-date">Архивный номер ${i+1}</span><span class="archive-title">${('Заголовок архивного выпуска ' + (i+1) + ' ').repeat(4)}</span></a><a class="archive-epub" href="../issues/2026-12-19.epub">EPUB ↓</a></li>`).join('');
+    const cards = Array.from({ length: 24 }, (_, i) => `<li><a class="issue-link" href="../${latest.html}"><span class="archive-date">Архивный номер ${i+1}</span><span class="archive-title">${('Заголовок архивного выпуска ' + (i+1) + ' ').repeat(4)}</span></a><a class="archive-epub" href="../${latest.epub}">EPUB ↓</a></li>`).join('');
     res.writeHead(200, { 'Content-Type': types['.html'] });
     res.end(original.replace(/<ol class="archive-list">[\s\S]*?<\/ol>/, `<ol class="archive-list">${cards}</ol>`));
     return;
   }
-  let target = path.resolve(root, '_site', '.' + decodeURIComponent(url.pathname.slice('/horizon-newspaper'.length)));
-  if (target !== path.join(root, '_site') && !target.startsWith(path.join(root, '_site') + path.sep)) { res.writeHead(403).end(); return; }
+  const fixture = url.pathname.startsWith('/horizon-newspaper/test-fixtures/');
+  const directory = fixture ? path.join(fixtureRoot, 'site') : path.join(root, '_site');
+  const prefix = fixture ? '/horizon-newspaper/test-fixtures' : '/horizon-newspaper';
+  let target = path.resolve(directory, '.' + decodeURIComponent(url.pathname.slice(prefix.length)));
+  if (target !== directory && !target.startsWith(directory + path.sep)) { res.writeHead(403).end(); return; }
   if (fs.existsSync(target) && fs.statSync(target).isDirectory()) { target = path.join(target, 'index.html'); }
   if (!fs.existsSync(target)) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'Content-Type': types[path.extname(target)] || 'application/octet-stream' });
@@ -35,6 +48,7 @@ const server = http.createServer((req, res) => {
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/horizon-newspaper/`;
+  const paginationURL = base + 'test-fixtures/issues/' + fixtures.pagination + '.html';
   const browser = await chromium.launch({ headless: true });
   try {
     const errors = [], external = [];
@@ -45,6 +59,7 @@ const server = http.createServer((req, res) => {
     let turns = 0, screens = 0;
     const next = () => page.evaluate(() => document.getElementById('next').click());
     const currentScreen = () => page.locator('#edition').getAttribute('data-screen');
+    const readPosition = (target = page) => target.evaluate(() => localStorage.getItem('horizon:position:' + document.getElementById('edition').dataset.issue));
     async function fit() {
       const state = await page.evaluate(() => {
         const height = window.visualViewport && visualViewport.scale === 1 ? Math.min(innerHeight, visualViewport.height) : innerHeight;
@@ -132,21 +147,25 @@ const server = http.createServer((req, res) => {
       screens++; return count;
     }
     await page.goto(base);
+    assert.deepEqual(await page.locator('#source-content article').evaluateAll(nodes => nodes.map(n => n.id)), articleIds, 'every JSON article rendered in order');
     assert.equal(await page.locator('html').getAttribute('data-eink'), 'true');
     await coverFit();
     await page.screenshot({ path: path.join(root, 'test-results/cover.png') });
+    // Touch turns/font persistence need a real next page even for a one-page published issue.
+    await page.goto(paginationURL);
     await page.locator('#cover [data-action="start"]').click();
     await page.locator('#edge-next').click();
     const text = await page.locator('#paper').textContent();
-    const saved = await page.evaluate(() => localStorage.getItem('horizon:position:2026-12-19'));
+    const saved = await readPosition();
+    assert.ok(saved, 'reading position persisted for the current edition');
     await page.reload();
     assert.equal(await page.locator('#paper').textContent(), text);
-    assert.equal(await page.evaluate(() => localStorage.getItem('horizon:position:2026-12-19')), saved);
+    assert.equal(await readPosition(), saved);
     await settings(); await page.locator('#larger').click(); await page.locator('#contents').click();
     assert.equal(await page.locator('#paper').evaluate(el => getComputedStyle(el).fontSize), '24px');
     await page.reload();
     assert.equal(await page.locator('#paper').evaluate(el => getComputedStyle(el).fontSize), '24px');
-    await page.locator('#prev').click();
+    await firstPage();
     await page.screenshot({ path: path.join(root, 'test-results/reader.png') });
     const viewports = [{ width: 600, height: 800 }, { width: 360, height: 640 }, { width: 800, height: 600 }, { width: 320, height: 480 }, { width: 360, height: 440 }, { width: 320, height: 360 }];
     for (const viewport of viewports) {
@@ -158,9 +177,9 @@ const server = http.createServer((req, res) => {
         await menu();
         if (viewport.width === 600 && font === 1) { await page.screenshot({ path: path.join(root, 'test-results/contents.png') }); }
         const tocPages = await allPages('#contents-panel');
-        if (viewport.height >= 640) { assert.ok(tocPages <= 2, 'compact contents'); }
+        if (viewport.height >= 640) { assert.ok(tocPages <= 2 * Math.ceil(articleCount / 7), 'compact contents scales with article count'); }
         const progress = { value: 0 };
-        for (let article = 0; article < 7; article++) {
+        for (let article = 0; article < articleCount; article++) {
           await openArticle(article); await allPages(`#source-content article:nth-child(${article + 1})`, progress);
         }
         assert.equal(await page.locator('#next').isDisabled(), true); assert.equal(progress.value, 100);
@@ -173,7 +192,11 @@ const server = http.createServer((req, res) => {
     }
     // One replacement, no measurements on a prepared reading turn; reuse the same node on return.
     await page.setViewportSize({ width: 600, height: 800 });
-    await page.evaluate(() => localStorage.clear()); await page.goto(base); await openArticle(0);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(paginationURL); await openArticle(0);
+    const paginationIds = await page.locator('#source-content article').evaluateAll(nodes => nodes.map(n => n.id));
+    assert.equal(paginationIds.length, 2, 'dedicated boundary fixture has two articles');
+    assert.equal(await page.locator('#next').isDisabled(), false, 'fixture guarantees a forward reading turn');
     await page.evaluate(() => {
       window.originalPage = document.getElementById('paper'); window.pageChanges = []; window.measureChanges = [];
       window.po = new MutationObserver(rs => window.pageChanges.push(...rs.map(r => [r.addedNodes.length, r.removedNodes.length])));
@@ -191,7 +214,7 @@ const server = http.createServer((req, res) => {
     const count = Number((await page.locator('#position').textContent()).match(/\/(\d+)/)[1]);
     for (let n = 1; n < count; n++) { await next(); }
     const endOfFirst = await page.locator('#paper').textContent(); await next();
-    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('horizon:position:2026-12-19'))).article, 'sky-notebook');
+    assert.equal(JSON.parse(await readPosition()).article, paginationIds[1]);
     await page.locator('#prev').click(); assert.equal(await page.locator('#paper').textContent(), endOfFirst);
     const cdp = await context.newCDPSession(page);
     for (const screen of ['reader', 'contents', 'cover', 'archive']) {
@@ -216,14 +239,14 @@ const server = http.createServer((req, res) => {
       const p = document.createElement('p'); p.className = 'source'; p.dataset.block = 's0';
       p.appendChild(document.createTextNode('Источник: ')); const a = document.createElement('a'); a.href = 'https://example.org/source'; a.textContent = 'Проверенная ссылка на источник '.repeat(10); p.appendChild(a); document.querySelector('#source-content article:last-child').appendChild(p);
     });
-    await openArticle(6); await allPages('#source-content article:last-child');
+    await openArticle(articleCount - 1); await allPages('#source-content article:last-child');
     // Simulate browser panels consuming 360 CSS px even when layout innerHeight is 800.
     const panels = await browser.newContext({ viewport: { width: 360, height: 800 } });
     await panels.addInitScript(() => { const vv = new EventTarget(); vv.height = 440; vv.scale = 1; Object.defineProperty(window, 'visualViewport', { value: vv }); });
     const short = await panels.newPage(); short.on('pageerror', e => errors.push(e.message)); await short.goto(base);
     assert.equal(await short.locator('#edition').evaluate(el => el.getBoundingClientRect().height), 440);
     await short.locator('#cover [data-action="start"]').click();
-    const oldAnchor = JSON.parse(await short.evaluate(() => localStorage.getItem('horizon:position:2026-12-19')));
+    const oldAnchor = JSON.parse(await readPosition(short));
     await short.evaluate(() => { visualViewport.height = 360; visualViewport.dispatchEvent(new Event('resize')); }); await short.waitForTimeout(200);
     assert.ok(await short.locator(`#paper [data-block="${oldAnchor.block}"]`).count());
     assert.equal(await short.evaluate(() => document.querySelector('.pager').getBoundingClientRect().bottom <= 360), true);
@@ -232,13 +255,13 @@ const server = http.createServer((req, res) => {
     const native = await browser.newContext({ viewport: { width: 360, height: 640 } });
     const full = await native.newPage(); full.on('pageerror', e => errors.push(e.message)); await full.goto(base);
     await full.locator('#cover [data-action="start"]').click();
-    const nativeAnchor = await full.evaluate(() => localStorage.getItem('horizon:position:2026-12-19'));
+    const nativeAnchor = await readPosition(full);
     await full.locator('#contents').click(); await full.locator('[data-action="settings"]').click();
     await full.locator('[data-action="fullscreen"]').click();
     await full.waitForFunction(() => !!document.fullscreenElement); await full.waitForTimeout(150);
     await full.locator('[data-action="fullscreen"]').click(); await full.waitForFunction(() => !document.fullscreenElement);
     await full.waitForTimeout(150); await full.locator('#contents').click();
-    assert.equal(await full.evaluate(() => localStorage.getItem('horizon:position:2026-12-19')), nativeAnchor);
+    assert.equal(await readPosition(full), nativeAnchor);
     await native.close();
     // Legacy WebKit methods can return void; do not assume Promise or standard event names.
     const prefixed = await browser.newContext();
@@ -273,16 +296,48 @@ const server = http.createServer((req, res) => {
     assert.deepEqual(await old.evaluate(() => [1, 2].map(n => { const e = new Event('touchmove', { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: new Array(n) }); document.body.dispatchEvent(e); return e.defaultPrevented; })), [true, false]);
     await old.locator('#cover [data-action="toc"]').click(); await old.locator('[data-action="settings"]').click(); assert.equal(await old.locator('[data-action="fullscreen"]').isVisible(), false);
     await old.locator('#contents').click(); assert.equal(await old.evaluate(() => scrollY), 0); await legacy.close();
-    await page.goto(base); await openArticle(6); await next();
-    const anchor = JSON.parse(await page.evaluate(() => localStorage.getItem('horizon:position:2026-12-19')));
+    await page.goto(paginationURL); await openArticle(1); await next();
+    const anchor = JSON.parse(await readPosition());
     await page.setViewportSize({ width: 360, height: 440 }); await page.waitForTimeout(200); assert.ok(await page.locator(`#paper [data-block="${anchor.block}"]`).count());
     await context.setOffline(true); await page.locator('#prev').click(); await menu(); await fit(); await context.setOffline(false);
-    await page.goto(base + 'archive/'); while (!await page.locator('#paper .issue-link').count()) { await next(); } await page.locator('#paper .issue-link').click(); assert.match(page.url(), /issues\/2026-12-19.html$/);
-    const download = await context.request.get(base + 'issues/2026-12-19.epub'); assert.equal(download.status(), 200); assert.equal((await download.body()).subarray(0, 2).toString(), 'PK');
-    const noJS = await browser.newContext({ javaScriptEnabled: false }); const plain = await noJS.newPage(); await plain.goto(base); await plain.locator('[data-action="start"]').click(); assert.match(plain.url(), /-full.html$/); assert.equal(await plain.locator('article').count(), 7); await noJS.close();
+    await page.goto(base + 'archive/');
+    const latestArchiveLink = page.locator(`#paper .issue-link[href="../${latest.html}"]`);
+    while (!await latestArchiveLink.count()) { assert.equal(await page.locator('#next').isDisabled(), false, 'latest edition reachable in archive'); await next(); }
+    await latestArchiveLink.click(); assert.equal(page.url(), base + latest.html);
+    const publishedManifest = await context.request.get(base + 'manifest.json'); assert.equal(publishedManifest.status(), 200); assert.deepEqual(await publishedManifest.json(), manifest);
+    const download = await context.request.get(base + latest.epub); assert.equal(download.status(), 200); assert.equal((await download.body()).subarray(0, 2).toString(), 'PK');
+    const noJS = await browser.newContext({ javaScriptEnabled: false }); const plain = await noJS.newPage(); await plain.goto(base); await plain.locator('[data-action="start"]').click(); assert.match(plain.url(), /-full.html$/); assert.deepEqual(await plain.locator('article').evaluateAll(nodes => nodes.map(n => n.id)), articleIds); await noJS.close();
     const blocked = await browser.newContext(); await blocked.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage disabled'); } }); });
-    const fallback = await blocked.newPage(); fallback.on('pageerror', e => errors.push(e.message)); await fallback.goto(base); await fallback.locator('#cover [data-action="start"]').click(); await fallback.locator('#next').click(); await fallback.locator('#contents').click(); await fallback.locator('[data-action="settings"]').click(); assert.match(await fallback.locator('#settings-status').textContent(), /Хранение недоступно/); await blocked.close();
+    const fallback = await blocked.newPage(); fallback.on('pageerror', e => errors.push(e.message)); await fallback.goto(paginationURL); await fallback.locator('#cover [data-action="start"]').click(); await fallback.locator('#next').click(); await fallback.locator('#contents').click(); await fallback.locator('[data-action="settings"]').click(); assert.match(await fallback.locator('#settings-status').textContent(), /Хранение недоступно/); await blocked.close();
+    // Every count allowed by ISSUE_FORMAT, including a one-article edition and the maximum.
+    // Generated fixtures are served only by this test server, never copied to the published site.
+    const cases = Object.entries(fixtures.counts).map(([count, id]) => ({ count: Number(count), id, width: 600, height: 800, font: 1 }));
+    for (const count of [1, 35]) cases.push({ count, id: fixtures.counts[count], width: 320, height: 360, font: 4 });
+    for (const test of cases) {
+      await page.setViewportSize({ width: test.width, height: test.height });
+      await page.evaluate(font => { localStorage.clear(); localStorage.setItem('horizon:font', JSON.stringify(font)); }, test.font);
+      const fixtureIssue = JSON.parse(fs.readFileSync(path.join(fixtureRoot, 'site/issues', test.id + '.json'), 'utf8'));
+      const ids = fixtureIssue.articles.map(article => article.id);
+      assert.equal(ids.length, test.count);
+      await page.goto(base + 'test-fixtures/issues/' + test.id + '.html'); await coverFit();
+      assert.deepEqual(await page.locator('#source-content article').evaluateAll(nodes => nodes.map(n => n.id)), ids);
+      await menu(); const tocPages = await allPages('#contents-panel');
+      if (test.height === 800) assert.ok(tocPages <= 2 * Math.ceil(test.count / 7), 'compact fixture contents');
+      const progress = { value: 0 };
+      for (let article = 0; article < test.count; article++) {
+        await openArticle(article);
+        assert.equal(JSON.parse(await readPosition()).article, ids[article], `TOC reaches article ${article} in ${test.count}-article edition`);
+        await allPages(`#source-content article:nth-child(${article + 1})`, progress);
+        if (article + 1 < test.count) {
+          assert.equal(await page.locator('#next').isDisabled(), false);
+          await next(); assert.equal(JSON.parse(await readPosition()).article, ids[article + 1], 'forward article boundary');
+          await page.locator('#prev').click(); assert.equal(JSON.parse(await readPosition()).article, ids[article], 'backward article boundary');
+        }
+      }
+      assert.equal(progress.value, 100); assert.equal(await page.locator('#next').isDisabled(), true);
+      assert.match(await page.locator('#reader-message').textContent(), /Конец выпуска/);
+    }
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
-    console.log(`PASS: ES5, ${screens} complete sequences, ${turns} turns, 6 viewports x 5 fonts; single cover, book layout, global progress, exact text/links, viewport panels, fullscreen fallback, no scrolling, DOM cache, storage, offline, archive, EPUB, no JS.`);
+    console.log(`PASS: latest ${latest.id} (${articleCount} articles), ES5, ${screens} complete sequences, ${turns} turns, 6 viewports x 5 fonts; contract counts 1–35 and short-viewport extremes; single cover, book layout, global progress, exact text/links, viewport panels, fullscreen fallback, no scrolling, DOM cache, storage, offline, archive, manifest, EPUB, no JS.`);
   } finally { await browser.close(); server.close(); }
 })().catch(error => { console.error(error); server.close(); process.exitCode = 1; });
