@@ -42,7 +42,7 @@ class MagazineTest(unittest.TestCase):
                 validate(issue)
 
     def test_image_budget_crc_and_missing_data(self):
-        asset = self.issue['assets']['signals']
+        asset = {'path': 'media/2026-12-21/signals.png'}  # Original v2 grayscale fixture remains supported.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); target = root / asset['path']; target.parent.mkdir(parents=True)
             original = (ROOT / asset['path']).read_bytes()
@@ -64,16 +64,19 @@ class MagazineTest(unittest.TestCase):
             with zipfile.ZipFile(output / 'issues/2026-12-21.epub') as z:
                 self.assertIsNone(z.testzip())
                 opf = ET.fromstring(z.read('OEBPS/content.opf')); ns = {'o': 'http://www.idpf.org/2007/opf'}
-                images = [item for item in opf.findall('o:manifest/o:item', ns) if item.get('media-type') == 'image/png']
-                self.assertEqual(len(images), 2)
+                images = [item for item in opf.findall('o:manifest/o:item', ns) if item.get('media-type').startswith('image/')]
+                self.assertEqual(len(images), len(self.issue['assets']))
+                self.assertIn('image/jpeg', [i.get('media-type') for i in images])
                 self.assertEqual(opf.find('o:metadata/o:meta', ns).get('name'), 'cover')
-                self.assertEqual([x.get('idref') for x in opf.findall('o:spine/o:itemref', ns)], ['cover', 'contents'] + [f'a{i}' for i in range(len(self.issue['articles']))])
+                self.assertEqual([x.get('idref') for x in opf.findall('o:spine/o:itemref', ns)], ['cover', 'contents'] + [f'a{i}' for i in range(len(self.issue['articles']))] + ['credits'])
                 for asset in self.issue['assets'].values():
                     self.assertEqual(z.read(asset['path']), (ROOT / asset['path']).read_bytes())
                     self.assertEqual((output / asset['path']).read_bytes(), z.read(asset['path']))
                 self.assertIn('Главное чтение', z.read('OEBPS/article-1.xhtml').decode())
                 self.assertIn('quote', z.read('OEBPS/article-1.xhtml').decode())
-                self.assertIn('Главное чтение · Зачем телескопу тень', z.read('OEBPS/contents.xhtml').decode())
+                contents = ET.fromstring(z.read('OEBPS/contents.xhtml'))
+                self.assertIn('Зачем телескопу тень', ''.join(contents.itertext()))
+                self.assertIn('toc-main', z.read('OEBPS/contents.xhtml').decode())
                 self.assertNotIn('<h2>Оглавление</h2>', z.read('OEBPS/cover.xhtml').decode())
                 for i, article in enumerate(self.issue['articles']):
                     rendered = ET.fromstring(z.read(f'OEBPS/article-{i}.xhtml'))
@@ -82,6 +85,12 @@ class MagazineTest(unittest.TestCase):
                         if 'text' in block: self.assertIn(block['text'], content)
                 for teaser in self.issue['cover']['teasers']:
                     self.assertIn(teaser['text'], z.read('OEBPS/cover.xhtml').decode())
+                cover = ET.fromstring(z.read('OEBPS/cover.xhtml'))
+                self.assertEqual(len(cover.findall('.//{http://www.w3.org/1999/xhtml}img')), 1)
+                self.assertNotIn('<p', z.read('OEBPS/cover.xhtml').decode())
+                self.assertEqual(opf.find('o:metadata/o:meta', ns).get('content'), 'img-portrait')
+                self.assertIn('NASA / Chris Gunn', z.read('OEBPS/credits.xhtml').decode())
+                self.assertNotIn('NASA Media Usage Guidelines', z.read('OEBPS/article-1.xhtml').decode())
                 for name in z.namelist():
                     if name.endswith(('.xml', '.opf', '.ncx', '.xhtml')): ET.fromstring(z.read(name))
             # Future editions' artwork must not leak into an older publication.
@@ -89,8 +98,8 @@ class MagazineTest(unittest.TestCase):
             build(source, output, date(2026, 12, 19))
             self.assertFalse((output / 'media').exists())
 
-    def test_png_rejects_color_animation_and_oversized_geometry(self):
-        asset = self.issue['assets']['signals']
+    def test_png_rejects_animation_and_bad_pixel_geometry(self):
+        asset = {'path': 'media/2026-12-21/signals.png'}
         original = (ROOT / asset['path']).read_bytes()
         def chunk(kind, data):
             return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
@@ -101,3 +110,32 @@ class MagazineTest(unittest.TestCase):
                 with self.assertRaises(ValueError): png(root, asset, self.issue['id'])
             target.write_bytes(original[:-12] + chunk(b'acTL', struct.pack('>II', 2, 0)) + original[-12:])
             with self.assertRaises(ValueError): png(root, asset, self.issue['id'])
+
+    def test_portrait_and_baseline_jpeg_profiles(self):
+        for key, size in (('signals', (600, 400)), ('portrait', (600, 800)), ('shade', (600, 240))):
+            self.assertEqual(png(ROOT, self.issue['assets'][key], self.issue['id']), size)
+        bad = copy.deepcopy(self.issue)
+        bad['assets']['portrait'].pop('role')
+        with self.assertRaises(ValueError): validate(bad)
+        bad = copy.deepcopy(self.issue); bad['cover']['artwork'] = 'signals'
+        with self.assertRaises(ValueError): validate(bad)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); asset = self.issue['assets']['signals']; target = root / asset['path']; target.parent.mkdir(parents=True)
+            original = (ROOT / asset['path']).read_bytes(); marker = original.index(b'\xff\xc0')
+            wrong_width = bytearray(original); wrong_width[marker + 7:marker + 9] = struct.pack('>H', 601)
+            progressive = bytearray(original); progressive[marker + 1] = 0xc2
+            for data in (original[:-1], wrong_width, progressive):
+                target.write_bytes(data)
+                with self.assertRaises(ValueError): png(root, asset, self.issue['id'])
+
+    def test_old_v2_without_graphic_cover_still_builds(self):
+        legacy = copy.deepcopy(self.issue); legacy['cover'].pop('artwork'); legacy['assets'].pop('portrait')
+        legacy['assets']['signals']['path'] = 'media/2026-12-21/signals.png'
+        legacy['assets']['shade']['path'] = 'media/2026-12-21/shade.png'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); (root / 'input').mkdir()
+            (root / 'input/2026-12-21.json').write_text(json.dumps(legacy, ensure_ascii=False), encoding='utf-8')
+            build(root / 'input', root / 'site', date(2026, 12, 21))
+            with zipfile.ZipFile(root / 'site/issues/2026-12-21.epub') as z:
+                self.assertIn('<h1>Горизонт</h1>', z.read('OEBPS/cover.xhtml').decode())
+                self.assertNotIn('cover-frame', z.read('OEBPS/cover.xhtml').decode())

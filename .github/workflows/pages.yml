@@ -37,7 +37,9 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Verify reader
         if: github.event_name != 'schedule'
-        run: node tests/browser.cjs
+        run: |
+          node tests/browser.cjs
+          node tests/epub.cjs
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240" viewBox="0 0 600 240">
+<rect width="600" height="240" fill="white"/>
+<g fill="none" stroke="black" stroke-width="2">
+<circle cx="58" cy="99" r="29"/><path d="M58 54V43M58 144v11M13 99H2M103 99h11M26 67l-9-9M90 131l9 9M26 131l-9 9M90 67l9-9"/>
+<circle cx="232" cy="99" r="12"/>
+<path d="M106 99H203M268 99h72" stroke-dasharray="5 5"/>
+<path d="M334 94l9 5-9 5M197 94l9 5-9 5"/>
+<path d="M396 59l24 83M405 55l24 83M414 51l24 83M423 47l24 83M432 43l24 83"/>
+<path d="M480 65l16-9 16 9v18l-16 9-16-9zM496 92v18M473 113h47"/>
+<path d="M362 180h176M362 175v10M538 175v10" stroke-width="1"/>
+</g>
+<g font-family="Arial,sans-serif" fill="black" text-anchor="middle">
+<text x="58" y="190" font-size="19">Солнце</text><text x="232" y="190" font-size="19">Земля</text>
+<text x="444" y="208" font-size="18">Экран / холодная сторона</text>
+<text x="490" y="32" font-size="18">Webb</text>
+<text x="306" y="54" font-size="14">тепло и свет →</text>
+<text x="300" y="235" font-size="12">Геометрия условна; размеры и расстояния не в масштабе</text>
+</g></svg>

@@ -9,8 +9,10 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 try:
+    from . import epub_design
     from .issue_v2 import validate_v2, block_text, blocks_html, image_html, TYPES
 except ImportError:
+    import epub_design
     from issue_v2 import validate_v2, block_text, blocks_html, image_html, TYPES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,8 +196,9 @@ def full_html(issue):
 
 
 def epub(issue, path):
-    def xhtml(title, body):
-        return f'<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><title>{esc(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body>{body}</body></html>'
+    def xhtml(title, body, cover=False):
+        body_class = ' class="cover-page"' if cover else ''
+        return f'<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><title>{esc(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body{body_class}>{body}</body></html>'
     with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as z:
         z.writestr('mimetype', 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
         z.writestr('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
@@ -214,26 +217,33 @@ def epub(issue, path):
         if issue['schema_version'] == 2:
             for key, asset in issue['assets'].items():
                 z.write(ROOT / asset['path'], asset['path'])
-                items.append(f'<item id="img-{key}" href="../{esc(asset["path"])}" media-type="image/png"/>')
+                items.append(f'<item id="img-{key}" href="../{esc(asset["path"])}" media-type="{"image/png" if asset["path"].endswith(".png") else "image/jpeg"}"/>')
             cover_asset = issue['assets'][issue['cover']['image']]
-            cover_art = '<div class="cover-art">' + image_html(cover_asset, ROOT, path='../' + cover_asset['path']) + '</div>'
+            cover_art = '<div class="cover-art">' + image_html(cover_asset, ROOT, path='../' + cover_asset['path'], technical=False) + '</div>'
             teasers = '<ul>' + ''.join(f'<li><a href="article-{next(i for i, a in enumerate(issue["articles"]) if a["id"] == t["article"])}.xhtml">{esc(t["text"])}</a></li>' for t in issue['cover']['teasers']) + '</ul>'
         toc = ''.join(f'<li><a href="article-{i}.xhtml">{esc(toc_title(issue, a))}</a></li>' for i, a in enumerate(issue['articles']))
         contents_nav = ''
         guide_href = 'cover.xhtml'
         if issue['schema_version'] == 2:
-            z.writestr('OEBPS/contents.xhtml', xhtml('Оглавление', '<h1>Оглавление</h1><ol>' + toc + '</ol>'))
+            z.writestr('OEBPS/contents.xhtml', xhtml('Оглавление', epub_design.contents(issue, TYPES)))
             items.append('<item id="contents" href="contents.xhtml" media-type="application/xhtml+xml"/>')
             spine.insert(0, '<itemref idref="contents"/>')
             contents_nav = '<navPoint id="contents" playOrder="2"><navLabel><text>Оглавление</text></navLabel><content src="contents.xhtml"/></navPoint>'
             guide_href = 'contents.xhtml'
         cover_toc = '<h2>Оглавление</h2><ol>' + toc + '</ol>' if issue['schema_version'] == 1 else ''
-        z.writestr('OEBPS/cover.xhtml', xhtml('Горизонт', f'<h1>Горизонт</h1>{demo}<p>{display_date(issue["date"])}</p><h2>{esc(issue["title"])}</h2><p>{esc(issue["intro"])}</p>{cover_art}{teasers}{cover_toc}'))
-        z.writestr('OEBPS/style.css', 'body { color: #000; background: #fff; font-family: serif; line-height: 1.45; } h2 { page-break-after: avoid; } p { orphans: 2; widows: 2; } a { color: #000; } .eyebrow,.source { font-size: .85em; } .standfirst { font-style: italic; } .box { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: .5em 0; } .footnote,.caption { font-size: .75em; } .illustration { page-break-inside: avoid; margin: 1em 0; } img { display: block; width: auto; height: auto; max-width: 100%; max-height: 180px; margin: auto; } .credit { display: block; font-size: .85em; }')
-        cover_meta = ('<meta name="cover" content="img-' + issue['cover']['image'] + '"/>') if issue['schema_version'] == 2 else ''
+        if issue['schema_version'] == 2:
+            z.writestr('OEBPS/credits.xhtml', xhtml('Источники иллюстраций', epub_design.credits(issue)))
+            items.append('<item id="credits" href="credits.xhtml" media-type="application/xhtml+xml"/>')
+            spine.append('<itemref idref="credits"/>')
+            nav.append(f'<navPoint id="credits" playOrder="{len(issue["articles"])+3}"><navLabel><text>Источники иллюстраций</text></navLabel><content src="credits.xhtml"/></navPoint>')
+        graphic = issue['schema_version'] == 2 and 'artwork' in issue['cover']
+        cover_body = epub_design.graphic_cover(issue) if graphic else f'<h1>Горизонт</h1>{demo}<p>{display_date(issue["date"])}</p><h2>{esc(issue["title"])}</h2><p>{esc(issue["intro"])}</p>{cover_art}{teasers}{cover_toc}'
+        z.writestr('OEBPS/cover.xhtml', xhtml('Горизонт', cover_body, cover=graphic))
+        z.writestr('OEBPS/style.css', epub_design.STYLE)
+        cover_meta = ('<meta name="cover" content="img-' + issue['cover'].get('artwork', issue['cover']['image']) + '"/>') if issue['schema_version'] == 2 else ''
         uid = 'urn:horizon:' + issue['id']
         z.writestr('OEBPS/toc.ncx', f'<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{uid}"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>Горизонт · {esc(issue["title"])}</text></docTitle><navMap><navPoint id="cover" playOrder="1"><navLabel><text>Обложка</text></navLabel><content src="cover.xhtml"/></navPoint>{contents_nav}{"".join(nav)}</navMap></ncx>')
-        z.writestr('OEBPS/content.opf', f'<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Горизонт · {esc(issue["title"])}</dc:title><dc:language>ru</dc:language><dc:identifier id="uid">{uid}</dc:identifier><dc:creator>Редакция Горизонта</dc:creator><dc:date>{issue["date"]}</dc:date><dc:description>{"Демонстрационный выпуск. " if issue["demo"] else ""}{esc(issue["intro"])}</dc:description>{cover_meta}</metadata><manifest><item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="style.css" media-type="text/css"/>{"".join(items)}</manifest><spine toc="ncx"><itemref idref="cover"/>{"".join(spine)}</spine><guide><reference type="toc" title="Оглавление" href="{guide_href}"/></guide></package>')
+        z.writestr('OEBPS/content.opf', f'<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Горизонт · {esc(issue["title"])}</dc:title><dc:language>ru</dc:language><dc:identifier id="uid">{uid}</dc:identifier><dc:creator>Редакция Горизонта</dc:creator><dc:date>{issue["date"]}</dc:date><dc:description>{"Демонстрационный выпуск. " if issue["demo"] else ""}{esc(issue["intro"])}</dc:description>{cover_meta}</metadata><manifest><item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="style.css" media-type="text/css"/>{"".join(items)}</manifest><spine toc="ncx"><itemref idref="cover"/>{"".join(spine)}</spine><guide><reference type="cover" title="Обложка" href="cover.xhtml"/><reference type="toc" title="Оглавление" href="{guide_href}"/></guide></package>')
 
 
 def build(source=ROOT / 'issues', output=ROOT / '_site', today=None):
