@@ -86,6 +86,11 @@ const server = http.createServer((req, res) => {
       assert.equal(await currentScreen(), 'cover');
       await fit();
       assert.equal(await page.locator('#cover .toc, #cover [data-article]').count(), 0, 'no article list on cover');
+      if (await page.locator('#edition').getAttribute('data-format') === '2') {
+        assert.equal(await page.locator('#cover img').count(), 1, 'one cover image');
+        const teasers = await page.locator('#cover .teasers li').count(); assert.ok(teasers >= 2 && teasers <= 3);
+        assert.equal(await page.locator('#cover img').evaluate(img => img.complete && img.naturalWidth > 0 && img.clientHeight > 0), true, 'cover artwork loaded');
+      }
       assert.equal(await page.locator('.pager').isVisible(), false, 'cover is not paginated');
       const essentials = ['.brand', '.edition-line', 'h1', '.intro', '[data-action="start"]', '[data-action="toc"]', 'a[href$="archive/"]'];
       for (const selector of essentials) { assert.equal(await page.locator('#cover ' + selector).isVisible(), true); }
@@ -121,13 +126,17 @@ const server = http.createServer((req, res) => {
     async function allPages(selector, lastProgress) {
       const expected = await page.locator(selector).evaluate(el => Array.from(el.children).filter(c => c.dataset.block !== 'section' && !(el.id === 'archive' && c.tagName === 'H1')).map(c => c.textContent).join(''));
       const expectedLinks = await page.locator(selector + ' a').evaluateAll(nodes => nodes.map(n => n.getAttribute('href')));
+      const expectedImages = await page.locator(selector + ' img').evaluateAll(nodes => nodes.map(n => [n.getAttribute('src'), n.alt]));
       const count = Number((await page.locator('#position').textContent()).match(/Стр\. \d+\/(\d+)/)[1]);
       let actual = '', headingPages = 0;
       const links = [];
+      const images = [];
       for (let n = 0; n < count; n++) {
         await fit();
         actual += await page.locator('#paper').textContent();
         links.push(...await page.locator('#paper a').evaluateAll(nodes => nodes.map(n => n.getAttribute('href'))));
+        images.push(...await page.locator('#paper img').evaluateAll(nodes => nodes.map(n => [n.getAttribute('src'), n.alt])));
+        assert.equal(await page.locator('#paper img').evaluateAll(nodes => nodes.every(img => img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().bottom <= document.getElementById('paper').getBoundingClientRect().bottom)), true, 'images loaded and not clipped');
         if (await currentScreen() === 'reader') {
           if (await page.locator('#paper h2').count()) { headingPages++; assert.equal(n, 0, 'title only on first article page'); }
           const progress = Number((await page.locator('#progress-label').textContent()).match(/\d+/)[0]);
@@ -142,6 +151,7 @@ const server = http.createServer((req, res) => {
         if (n + 1 < count) { await next(); turns++; }
       }
       assert.equal(actual, expected, `text order/loss/duplication: ${selector}`);
+      assert.deepEqual(images, expectedImages, `images kept once, in order: ${selector}`);
       for (const link of expectedLinks) { assert.ok(links.includes(link), `reachable link ${link}`); }
       if (await currentScreen() === 'reader') { assert.equal(headingPages, 1); }
       screens++; return count;

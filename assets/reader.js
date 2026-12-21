@@ -89,6 +89,8 @@
   var originalIntro = coverIntro ? coverIntro.textContent : '';
   function fitCover() {
     cover.className = 'cover'; coverTitle.style.fontSize = ''; coverTitle.textContent = originalTitle; coverIntro.textContent = originalIntro;
+    var teasers = cover.querySelectorAll('.teasers li'), ti;
+    for (ti = 0; ti < teasers.length; ti += 1) { teasers[ti].textContent = teasers[ti].getAttribute('data-full'); }
     function overflow() { return cover.scrollHeight > cover.clientHeight + 1 || cover.scrollWidth > cover.clientWidth; }
     if (lastHeight < 560 || overflow()) {
       cover.className = 'cover compact'; coverIntro.textContent = coverIntro.getAttribute('data-short');
@@ -102,6 +104,11 @@
       coverTitle.textContent = coverTitle.textContent.slice(0, 44).replace(/[\s.,;:]+$/, '') + '…';
       coverIntro.textContent = coverIntro.textContent.slice(0, 32).replace(/[\s.,;:]+$/, '') + '…';
       coverTitle.style.fontSize = '20px';
+      if (edition.getAttribute('data-format') === '2') {
+        coverTitle.textContent = coverTitle.textContent.slice(0, 22).replace(/[\s.,;:]+$/, '') + '…';
+        coverIntro.textContent = coverIntro.textContent.slice(0, 18).replace(/[\s.,;:]+$/, '') + '…';
+        for (ti = 0; ti < teasers.length; ti += 1) { teasers[ti].textContent = teasers[ti].getAttribute('data-short').slice(0, 24).replace(/[\s.,;:]+$/, '') + '…'; }
+      }
     }
     var saved = readStorage(key);
     var start = cover.querySelector('[data-action="start"]');
@@ -145,6 +152,11 @@
     }
     for (var bi = options.start ? options.start.index : 0; bi < blocks.length; bi += 1) {
       var block = blocks[bi], value = block.textContent, start = options.start && bi === options.start.index ? options.start.offset : 0;
+      // Reserved geometry lets images paginate before decoding. Never slice/duplicate a figure.
+      if (block.getAttribute('data-atomic') === 'true') {
+        if (!fits(block.cloneNode(true)) && meter.firstChild) { finish(); }
+        add(block.cloneNode(true), bi, 0, value.length); continue;
+      }
       var cuts = [], match, regex = /\S+\s*/g;
       while ((match = regex.exec(value))) { cuts.push(match.index + match[0].length); }
       if (!cuts.length) { continue; }

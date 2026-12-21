@@ -55,8 +55,10 @@ public class DownloaderTest {
         File site = new File(System.getProperty("horizon.site", "../_site")); File manifest = new File(site, "manifest.json");
         Assume.assumeTrue("Run python scripts/build.py before Android tests", manifest.isFile());
         ManifestData data = ManifestData.parse(new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8));
-        String path = java.net.URI.create(data.latest.epub).getPath().substring(Issue.BASE.getPath().length());
-        assertEquals(64, EpubVerifier.verify(new File(site, path)).length());
+        for (Issue edition : data.issues) {
+            String path = java.net.URI.create(edition.epub).getPath().substring(Issue.BASE.getPath().length());
+            assertEquals(64, EpubVerifier.verify(new File(site, path)).length());
+        }
     }
     @Test public void truncatedZipIsRejected() throws Exception { byte[] data = epub(); assertThrows(IOException.class, () -> EpubVerifier.verify(file(Arrays.copyOf(data, data.length - 40)))); }
     @Test public void crcCorruptionIsRejected() throws Exception {

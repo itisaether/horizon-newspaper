@@ -8,6 +8,10 @@ import zipfile
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
+try:
+    from .issue_v2 import validate_v2, block_text, blocks_html, image_html, TYPES
+except ImportError:
+    from issue_v2 import validate_v2, block_text, blocks_html, image_html, TYPES
 
 ROOT = Path(__file__).resolve().parents[1]
 SECTIONS = (
@@ -31,8 +35,8 @@ def text(value, field, limit=20000):
 
 
 def validate(issue):
-    if not isinstance(issue, dict) or type(issue.get('schema_version')) is not int or issue.get('schema_version') != 1:
-        raise ValueError('schema_version должен быть 1')
+    if not isinstance(issue, dict) or type(issue.get('schema_version')) is not int or issue.get('schema_version') not in (1, 2):
+        raise ValueError('schema_version должен быть 1 или 2')
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(issue.get('date', ''))):
         raise ValueError('date: нужен YYYY-MM-DD')
     date.fromisoformat(issue['date'])
@@ -42,6 +46,8 @@ def validate(issue):
         raise ValueError('demo должен быть true или false')
     for key in ('title', 'intro'):
         text(issue.get(key), key, 1000)
+    if issue['schema_version'] == 2:
+        validate_v2(issue, ROOT)
     articles = issue.get('articles')
     if not isinstance(articles, list) or not 1 <= len(articles) <= 35:
         raise ValueError('articles: от 1 до 35 статей')
@@ -57,7 +63,7 @@ def validate(issue):
             raise ValueError('Неизвестная рубрика')
         for key in ('title', 'summary'):
             text(a.get(key), key, 1000)
-        paragraphs = a.get('paragraphs')
+        paragraphs = a.get('paragraphs') if issue['schema_version'] == 1 else [block_text(b) or issue['assets'][b['asset']]['caption'] for b in a['blocks']]
         if not isinstance(paragraphs, list) or not 1 <= len(paragraphs) <= 100:
             raise ValueError('paragraphs: от 1 до 100 абзацев')
         for p in paragraphs:
@@ -109,13 +115,16 @@ def display_date(value):
 
 
 def minutes(issue):
-    return max(1, round(sum(len(' '.join(a['paragraphs']).split()) for a in issue['articles']) / 160))
+    return max(1, round(sum(len(' '.join(a.get('paragraphs', [block_text(b) for b in a.get('blocks', [])])).split()) for a in issue['articles']) / 160))
 
 
-def article_html(a, index, demo=False):
+def article_html(a, index, demo=False, issue=None, prefix='', in_epub=False):
     sources = ''.join(f'<p class="source" data-block="s{i}">Источник: <a href="{esc(s["url"])}" rel="noreferrer">{esc(s["title"])}</a> · проверен {esc(s["accessed"])}</p>' for i, s in enumerate(a.get('sources', [])))
-    body = ''.join(f'<p data-block="p{i}">{esc(p)}</p>' for i, p in enumerate(a['paragraphs']))
+    magazine = issue is not None and issue['schema_version'] == 2
+    body = blocks_html(a, issue, ROOT, prefix, in_epub) if magazine else ''.join(f'<p data-block="p{i}">{esc(p)}</p>' for i, p in enumerate(a['paragraphs']))
     label = ' · Демонстрационный материал' if demo else ''
+    if magazine:
+        label += ' · ' + ('ГЛАВНОЕ ЧТЕНИЕ' if a['id'] == issue['main_article'] else TYPES[a['type']])
     return f'<article id="{esc(a["id"])}"><p class="eyebrow" data-block="section">{index:02d} / {esc(a["section"])}{label}</p><h2 data-block="title">{esc(a["title"])}</h2><p class="standfirst" data-block="summary">{esc(a["summary"])}</p>{body}{sources}</article>'
 
 
@@ -123,13 +132,20 @@ def shell(title, body, prefix='', script=False):
     return f'''<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="description" content="Горизонт — персональная ежедневная газета для спокойного чтения на E-Ink.">
-<title>{esc(title)} · Горизонт</title><link rel="stylesheet" href="{prefix}assets/style.css?v=3"></head>
-<body>{body}{f'<script src="{prefix}assets/reader.js?v=3"></script>' if script else ''}</body></html>'''
+<title>{esc(title)} · Горизонт</title><link rel="stylesheet" href="{prefix}assets/style.css?v=4"></head>
+<body>{body}{f'<script src="{prefix}assets/reader.js?v=4"></script>' if script else ''}</body></html>'''
 
 
 def preview(value, limit):
     value = ' '.join(value.split())
     return value if len(value) <= limit else value[:limit].rsplit(' ', 1)[0].rstrip('.,;:') + '…'
+
+
+def toc_title(issue, article):
+    if issue['schema_version'] == 1:
+        return article['title']
+    badge = 'Главное чтение' if article['id'] == issue['main_article'] else TYPES[article['type']]
+    return badge + ' · ' + article['title']
 
 
 def reader_controls(archive=False):
@@ -146,14 +162,21 @@ def reader_controls(archive=False):
 def reader_html(issue, prefix, issue_path):
     demo = '<strong class="demo">Демонстрационный выпуск · не новости</strong>' if issue['demo'] else '<span class="demo">Ежедневный выпуск</span>'
     toc = ''.join(f'<li><a href="{issue_path}-full.html#{esc(a["id"])}" data-article="{i}"><span class="ordinal">{i+1:02d}</span><span><small>{esc(a["section"])}</small>{esc(a["title"])}</span></a></li>' for i, a in enumerate(issue['articles']))
-    articles = ''.join(article_html(a, i+1, issue['demo']) for i, a in enumerate(issue['articles']))
+    magazine = issue['schema_version'] == 2
+    if magazine:
+        for a in issue['articles']:
+            badge = 'Главное чтение' if a['id'] == issue['main_article'] else TYPES[a['type']]
+            toc = toc.replace(f'<small>{esc(a["section"])}</small>{esc(a["title"])}', f'<small>{esc(badge)} · {esc(a["section"])}</small>{esc(a["title"])}')
+    articles = ''.join(article_html(a, i+1, issue['demo'], issue, prefix) for i, a in enumerate(issue['articles']))
+    cover_art = ('<div class="cover-art">' + image_html(issue['assets'][issue['cover']['image']], ROOT, prefix) + '</div>') if magazine else ''
+    teasers = ('<ul class="teasers">' + ''.join(f'<li title="{esc(t["text"])}" data-full="{esc(t["text"])}" data-short="{esc(preview(t["text"], 36))}">{esc(t["text"])}</li>' for t in issue['cover']['teasers']) + '</ul>') if magazine else ''
     settings = f'''<aside id="settings-panel" hidden aria-label="Настройки чтения"><h2>Шрифт и экран</h2><div class="font-setting"><button id="smaller" aria-label="Уменьшить шрифт" type="button">А−</button><span id="font-label"></span><button id="larger" aria-label="Увеличить шрифт" type="button">А+</button></div><p class="font-sample">Время читать.</p><button class="fullscreen-button" data-action="fullscreen" type="button" hidden>На весь экран ↗</button><div class="settings-links"><a href="{issue_path}.epub" download>Скачать EPUB ↓</a><a href="{issue_path}-full.html">HTML для печати</a></div><p id="settings-status" role="status">Настройки сохраняются на этом устройстве.</p></aside>'''
     controls = reader_controls().replace('{archive_url}', prefix + 'archive/').replace('{settings}', settings)
     return shell(issue['title'], f'''
-<div id="edition" data-issue="{issue['id']}" data-kind="issue" data-layout="book" data-demo="{str(issue['demo']).lower()}">
+<div id="edition" data-issue="{issue['id']}" data-kind="issue" data-layout="book" data-format="{issue['schema_version']}" data-demo="{str(issue['demo']).lower()}">
 <main id="cover" class="cover" aria-label="Обложка выпуска">
 <header class="cover-masthead"><p class="cover-kicker">ПЕРСОНАЛЬНАЯ ЕЖЕДНЕВНАЯ ГАЗЕТА</p><p class="brand">Горизонт<span>.</span></p><div class="edition-line"><time datetime="{issue['date']}">{display_date(issue['date'])}</time><span>№ {issue['date'].replace('-', '.')}</span></div></header>
-<div class="cover-story">{demo}<h1 title="{esc(issue['title'])}" data-short="{esc(preview(issue['title'], 78))}">{esc(preview(issue['title'], 120))}</h1><p class="intro" data-short="{esc(preview(issue['intro'], 90))}" data-tiny="{esc(preview(issue['intro'], 60))}">{esc(preview(issue['intro'], 180))}</p></div>
+<div class="cover-story">{demo}<h1 title="{esc(issue['title'])}" data-short="{esc(preview(issue['title'], 78))}">{esc(preview(issue['title'], 120))}</h1><p class="intro" data-short="{esc(preview(issue['intro'], 90))}" data-tiny="{esc(preview(issue['intro'], 60))}">{esc(preview(issue['intro'], 180))}</p>{cover_art}{teasers}</div>
 <footer class="cover-footer"><a class="primary" data-action="start" href="{issue_path}-full.html">Читать выпуск <span aria-hidden="true">→</span></a><nav class="cover-navigation" aria-label="Разделы выпуска"><a data-action="toc" href="{issue_path}-full.html">Оглавление</a><a href="{prefix}archive/">Архив выпусков</a></nav><p class="cover-note">{len(issue['articles'])} материалов · ~{minutes(issue)} мин · E-Ink</p></footer></main>
 {controls}
 <section id="contents-panel" hidden aria-label="Оглавление"><ol class="toc">{toc}</ol></section>
@@ -163,8 +186,8 @@ def reader_html(issue, prefix, issue_path):
 
 
 def full_html(issue):
-    toc = ''.join(f'<li><a href="#{esc(a["id"])}">{esc(a["title"])}</a></li>' for a in issue['articles'])
-    body = ''.join(article_html(a, i+1, issue['demo']) for i, a in enumerate(issue['articles']))
+    toc = ''.join(f'<li><a href="#{esc(a["id"])}">{esc(toc_title(issue, a))}</a></li>' for a in issue['articles'])
+    body = ''.join(article_html(a, i+1, issue['demo'], issue, '../') for i, a in enumerate(issue['articles']))
     label = '<p class="demo">Демонстрационный выпуск · не новости</p>' if issue['demo'] else ''
     return shell(issue['title'], f'<main class="full"><a href="{issue["id"]}.html">← Постраничное чтение</a><p class="mini-brand">Горизонт.</p>{label}<p>{display_date(issue["date"])}</p><h1>{esc(issue["title"])}</h1><p>{esc(issue["intro"])}</p><ol>{toc}</ol>{body}<p>Конец выпуска · <a href="../archive/">Архив</a></p></main>', '../')
 
@@ -179,32 +202,50 @@ def epub(issue, path):
         for i, a in enumerate(issue['articles']):
             name = f'article-{i}.xhtml'
             # EPUB 2 uses XHTML 1.1: no HTML5 article or data-* attributes.
-            article = re.sub(r' data-block="[^"]*"', '', article_html(a, i+1, issue['demo']))
+            article = re.sub(r' data-(?:block|atomic)="[^"]*"', '', article_html(a, i+1, issue['demo'], issue, in_epub=True))
             article = article.replace('<article ', '<div ').replace('</article>', '</div>')
             z.writestr('OEBPS/' + name, xhtml(a['title'], article))
             items.append(f'<item id="a{i}" href="{name}" media-type="application/xhtml+xml"/>')
             spine.append(f'<itemref idref="a{i}"/>')
-            nav.append(f'<navPoint id="n{i}" playOrder="{i+2}"><navLabel><text>{esc(a["title"])}</text></navLabel><content src="{name}"/></navPoint>')
+            nav.append(f'<navPoint id="n{i}" playOrder="{i + (3 if issue["schema_version"] == 2 else 2)}"><navLabel><text>{esc(toc_title(issue, a))}</text></navLabel><content src="{name}"/></navPoint>')
         demo = '<p><strong>Демонстрационный выпуск · не новости</strong></p>' if issue['demo'] else ''
-        toc = ''.join(f'<li><a href="article-{i}.xhtml">{esc(a["title"])}</a></li>' for i, a in enumerate(issue['articles']))
-        z.writestr('OEBPS/cover.xhtml', xhtml('Горизонт', f'<h1>Горизонт</h1>{demo}<p>{display_date(issue["date"])}</p><h2>{esc(issue["title"])}</h2><p>{esc(issue["intro"])}</p><h2>Оглавление</h2><ol>{toc}</ol>'))
-        z.writestr('OEBPS/style.css', 'body { color: #000; background: #fff; font-family: serif; line-height: 1.45; } h2 { page-break-after: avoid; } p { orphans: 2; widows: 2; } a { color: #000; } .eyebrow,.source { font-size: .85em; } .standfirst { font-style: italic; }')
+        cover_art, teasers = '', ''
+        if issue['schema_version'] == 2:
+            for key, asset in issue['assets'].items():
+                z.write(ROOT / asset['path'], asset['path'])
+                items.append(f'<item id="img-{key}" href="../{esc(asset["path"])}" media-type="image/png"/>')
+            cover_asset = issue['assets'][issue['cover']['image']]
+            cover_art = '<div class="cover-art">' + image_html(cover_asset, ROOT, path='../' + cover_asset['path']) + '</div>'
+            teasers = '<ul>' + ''.join(f'<li><a href="article-{next(i for i, a in enumerate(issue["articles"]) if a["id"] == t["article"])}.xhtml">{esc(t["text"])}</a></li>' for t in issue['cover']['teasers']) + '</ul>'
+        toc = ''.join(f'<li><a href="article-{i}.xhtml">{esc(toc_title(issue, a))}</a></li>' for i, a in enumerate(issue['articles']))
+        contents_nav = ''
+        guide_href = 'cover.xhtml'
+        if issue['schema_version'] == 2:
+            z.writestr('OEBPS/contents.xhtml', xhtml('Оглавление', '<h1>Оглавление</h1><ol>' + toc + '</ol>'))
+            items.append('<item id="contents" href="contents.xhtml" media-type="application/xhtml+xml"/>')
+            spine.insert(0, '<itemref idref="contents"/>')
+            contents_nav = '<navPoint id="contents" playOrder="2"><navLabel><text>Оглавление</text></navLabel><content src="contents.xhtml"/></navPoint>'
+            guide_href = 'contents.xhtml'
+        cover_toc = '<h2>Оглавление</h2><ol>' + toc + '</ol>' if issue['schema_version'] == 1 else ''
+        z.writestr('OEBPS/cover.xhtml', xhtml('Горизонт', f'<h1>Горизонт</h1>{demo}<p>{display_date(issue["date"])}</p><h2>{esc(issue["title"])}</h2><p>{esc(issue["intro"])}</p>{cover_art}{teasers}{cover_toc}'))
+        z.writestr('OEBPS/style.css', 'body { color: #000; background: #fff; font-family: serif; line-height: 1.45; } h2 { page-break-after: avoid; } p { orphans: 2; widows: 2; } a { color: #000; } .eyebrow,.source { font-size: .85em; } .standfirst { font-style: italic; } .box { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: .5em 0; } .footnote,.caption { font-size: .75em; } .illustration { page-break-inside: avoid; margin: 1em 0; } img { display: block; width: auto; height: auto; max-width: 100%; max-height: 180px; margin: auto; } .credit { display: block; font-size: .85em; }')
+        cover_meta = ('<meta name="cover" content="img-' + issue['cover']['image'] + '"/>') if issue['schema_version'] == 2 else ''
         uid = 'urn:horizon:' + issue['id']
-        z.writestr('OEBPS/toc.ncx', f'<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{uid}"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>Горизонт · {esc(issue["title"])}</text></docTitle><navMap><navPoint id="cover" playOrder="1"><navLabel><text>Обложка</text></navLabel><content src="cover.xhtml"/></navPoint>{"".join(nav)}</navMap></ncx>')
-        z.writestr('OEBPS/content.opf', f'<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Горизонт · {esc(issue["title"])}</dc:title><dc:language>ru</dc:language><dc:identifier id="uid">{uid}</dc:identifier><dc:creator>Редакция Горизонта</dc:creator><dc:date>{issue["date"]}</dc:date><dc:description>{"Демонстрационный выпуск. " if issue["demo"] else ""}{esc(issue["intro"])}</dc:description></metadata><manifest><item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="style.css" media-type="text/css"/>{"".join(items)}</manifest><spine toc="ncx"><itemref idref="cover"/>{"".join(spine)}</spine><guide><reference type="toc" title="Обложка" href="cover.xhtml"/></guide></package>')
+        z.writestr('OEBPS/toc.ncx', f'<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{uid}"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>Горизонт · {esc(issue["title"])}</text></docTitle><navMap><navPoint id="cover" playOrder="1"><navLabel><text>Обложка</text></navLabel><content src="cover.xhtml"/></navPoint>{contents_nav}{"".join(nav)}</navMap></ncx>')
+        z.writestr('OEBPS/content.opf', f'<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Горизонт · {esc(issue["title"])}</dc:title><dc:language>ru</dc:language><dc:identifier id="uid">{uid}</dc:identifier><dc:creator>Редакция Горизонта</dc:creator><dc:date>{issue["date"]}</dc:date><dc:description>{"Демонстрационный выпуск. " if issue["demo"] else ""}{esc(issue["intro"])}</dc:description>{cover_meta}</metadata><manifest><item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="style.css" media-type="text/css"/>{"".join(items)}</manifest><spine toc="ncx"><itemref idref="cover"/>{"".join(spine)}</spine><guide><reference type="toc" title="Оглавление" href="{guide_href}"/></guide></package>')
 
 
 def build(source=ROOT / 'issues', output=ROOT / '_site', today=None):
     source, output = source.resolve(), output.resolve()
     if output == ROOT or output in ROOT.parents or source == output or output in source.parents or source in output.parents:
         raise ValueError('Каталог сборки не должен заменять проект или каталог исходных выпусков')
-    for protected in ('assets', 'scripts', 'issues', 'tests', '.git', '.github'):
+    for protected in ('assets', 'media', 'scripts', 'issues', 'tests', '.git', '.github'):
         if output == ROOT / protected or ROOT / protected in output.parents:
             raise ValueError('Выберите отдельный каталог сборки, например _site')
     issues = load_issues(source, today or date.today())
     output.mkdir(parents=True, exist_ok=True)
     # Only known generated directories are replaced; never delete an arbitrary output root.
-    for name in ('assets', 'issues', 'archive'):
+    for name in ('assets', 'issues', 'archive', 'media'):
         target = output / name
         if target.exists():
             shutil.rmtree(target)
@@ -212,6 +253,9 @@ def build(source=ROOT / 'issues', output=ROOT / '_site', today=None):
     (output / 'issues').mkdir()
     (output / 'archive').mkdir()
     for issue in issues:
+        for asset in (issue['assets'].values() if issue['schema_version'] == 2 else []):
+            target = output / asset['path']; target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / asset['path'], target)
         stem = output / 'issues' / issue['id']
         stem.with_suffix('.json').write_text(json.dumps(issue, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         stem.with_suffix('.html').write_text(reader_html(issue, '../', issue['id']), encoding='utf-8')

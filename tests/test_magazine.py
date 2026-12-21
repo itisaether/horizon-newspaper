@@ -1,0 +1,103 @@
+import copy
+import json
+import tempfile
+import struct
+import zlib
+import unittest
+import zipfile
+import xml.etree.ElementTree as ET
+from datetime import date
+from pathlib import Path
+from scripts.build import ROOT, build, validate
+from scripts.issue_v2 import png
+
+
+class MagazineTest(unittest.TestCase):
+    def setUp(self):
+        self.issue = json.loads((ROOT / 'issues/2026-12-21.json').read_text('utf-8'))
+
+    def test_v1_and_v2_remain_valid(self):
+        for name in ('2026-12-19', '2026-12-20', '2026-12-21'):
+            self.assertEqual(validate(json.loads((ROOT / f'issues/{name}.json').read_text('utf-8')))['id'], name)
+
+    def test_editorial_references_and_blocks_are_strict(self):
+        mutations = [
+            lambda x: x.update(main_article='missing'),
+            lambda x: x['articles'][1].update(type='video'),
+            lambda x: x['articles'][0].update(paragraphs=['lost text']),
+            lambda x: x['cover'].update(image='missing'),
+            lambda x: x['cover']['teasers'][0].update(article='missing'),
+            lambda x: x['cover'].update(teasers=x['cover']['teasers'][:1]),
+            lambda x: x['articles'][1]['blocks'][6].update(source=999),
+            lambda x: x['articles'][1]['blocks'][3].update(asset='missing'),
+            lambda x: x['articles'][0]['blocks'][0].update(id='title'),
+            lambda x: x['articles'][0]['blocks'][0].update(video='ignored?'),
+            lambda x: x['assets']['signals'].update(path='../secrets.png'),
+            lambda x: x['assets']['signals'].update(path='https://example.org/a.png'),
+            lambda x: x['assets']['signals'].update(path='media/2026-12-21/missing.png'),
+        ]
+        for mutate in mutations:
+            issue = copy.deepcopy(self.issue); mutate(issue)
+            with self.subTest(issue=issue['main_article']), self.assertRaises(ValueError):
+                validate(issue)
+
+    def test_image_budget_crc_and_missing_data(self):
+        asset = self.issue['assets']['signals']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); target = root / asset['path']; target.parent.mkdir(parents=True)
+            original = (ROOT / asset['path']).read_bytes()
+            target.write_bytes(original)
+            self.assertEqual(png(root, asset, self.issue['id']), (600, 180))
+            for data in (original[:-1], original[:40] + bytes([original[40] ^ 1]) + original[41:], original + b'x' * (121 * 1024)):
+                target.write_bytes(data)
+                with self.assertRaises(ValueError): png(root, asset, self.issue['id'])
+
+    def test_epub_has_images_cover_blocks_and_unchanged_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / 'input'; source.mkdir()
+            (source / '2026-12-21.json').write_text(json.dumps(self.issue, ensure_ascii=False), encoding='utf-8')
+            output = base / 'site'; build(source, output, date(2026, 12, 21))
+            manifest = json.loads((output / 'manifest.json').read_text('utf-8'))
+            self.assertEqual(manifest['schema_version'], 1)
+            self.assertEqual(manifest['latest'], self.issue['id'])
+            self.assertFalse(manifest['issues'][0]['demo'])
+            with zipfile.ZipFile(output / 'issues/2026-12-21.epub') as z:
+                self.assertIsNone(z.testzip())
+                opf = ET.fromstring(z.read('OEBPS/content.opf')); ns = {'o': 'http://www.idpf.org/2007/opf'}
+                images = [item for item in opf.findall('o:manifest/o:item', ns) if item.get('media-type') == 'image/png']
+                self.assertEqual(len(images), 2)
+                self.assertEqual(opf.find('o:metadata/o:meta', ns).get('name'), 'cover')
+                self.assertEqual([x.get('idref') for x in opf.findall('o:spine/o:itemref', ns)], ['cover', 'contents'] + [f'a{i}' for i in range(len(self.issue['articles']))])
+                for asset in self.issue['assets'].values():
+                    self.assertEqual(z.read(asset['path']), (ROOT / asset['path']).read_bytes())
+                    self.assertEqual((output / asset['path']).read_bytes(), z.read(asset['path']))
+                self.assertIn('Главное чтение', z.read('OEBPS/article-1.xhtml').decode())
+                self.assertIn('quote', z.read('OEBPS/article-1.xhtml').decode())
+                self.assertIn('Главное чтение · Зачем телескопу тень', z.read('OEBPS/contents.xhtml').decode())
+                self.assertNotIn('<h2>Оглавление</h2>', z.read('OEBPS/cover.xhtml').decode())
+                for i, article in enumerate(self.issue['articles']):
+                    rendered = ET.fromstring(z.read(f'OEBPS/article-{i}.xhtml'))
+                    content = ''.join(rendered.itertext())
+                    for block in article['blocks']:
+                        if 'text' in block: self.assertIn(block['text'], content)
+                for teaser in self.issue['cover']['teasers']:
+                    self.assertIn(teaser['text'], z.read('OEBPS/cover.xhtml').decode())
+                for name in z.namelist():
+                    if name.endswith(('.xml', '.opf', '.ncx', '.xhtml')): ET.fromstring(z.read(name))
+            # Future editions' artwork must not leak into an older publication.
+            source.joinpath('2026-12-19.json').write_bytes((ROOT / 'issues/2026-12-19.json').read_bytes())
+            build(source, output, date(2026, 12, 19))
+            self.assertFalse((output / 'media').exists())
+
+    def test_png_rejects_color_animation_and_oversized_geometry(self):
+        asset = self.issue['assets']['signals']
+        original = (ROOT / asset['path']).read_bytes()
+        def chunk(kind, data):
+            return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); target = root / asset['path']; target.parent.mkdir(parents=True)
+            for header in (struct.pack('>IIBBBBB', 601, 180, 8, 0, 0, 0, 0), struct.pack('>IIBBBBB', 600, 180, 8, 2, 0, 0, 0)):
+                target.write_bytes(original[:8] + chunk(b'IHDR', header) + original[33:])
+                with self.assertRaises(ValueError): png(root, asset, self.issue['id'])
+            target.write_bytes(original[:-12] + chunk(b'acTL', struct.pack('>II', 2, 0)) + original[-12:])
+            with self.assertRaises(ValueError): png(root, asset, self.issue['id'])

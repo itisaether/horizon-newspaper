@@ -111,3 +111,34 @@ html.eink, .eink body { height: 100%; overflow: hidden; overscroll-behavior: non
   #settings-status { font-size: 10px; margin-top: 4px; }
 }
 @media print { button, .pager, .edge { display: none; } .full { max-width: none; padding: 0; font-size: 12pt; } }
+
+/* Magazine v2: small reserved figures and plain ink rules, never backgrounds or effects. */
+.box { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: .35em 0; }
+.box.footnote { border: 0; font: .7em/1.4 Arial,sans-serif; }
+.box.quote { font-style: italic; }
+.attribution { font-style: normal; }
+.illustration { margin: 8px 0 12px; }
+.illustration img { display: block; width: 220px; height: 66px; object-fit: contain; margin: 0 auto; }
+.caption { font: 10px/1.2 Arial,sans-serif; margin: 4px 0 0; }
+.credit { display: block; font-size: 9px; }
+.cover-art { margin: 14px 0 6px; }
+.cover-art img { display: block; width: 100%; height: 132px; object-fit: contain; }
+.cover-art .caption { font-size: 9px; }
+.cover-art .credit { display: inline; }
+.teasers { list-style: none; padding: 0; margin: 10px 0 0; font: 14px/1.3 Arial,sans-serif; }
+.teasers li { border-top: 1px solid #000; padding: 5px 0; }
+[data-format="2"] .cover-story { padding: 12px 0; }
+[data-format="2"] .cover h1 { margin: 10px 0; }
+[data-format="2"] .cover.compact .cover-art { margin: 6px 0; }
+[data-format="2"] .cover.compact .cover-art img { height: 64px; }
+[data-format="2"] .cover.compact .teasers { font-size: 12px; margin-top: 4px; }
+[data-format="2"] .cover.tight .brand { font-size: 32px; }
+[data-format="2"] .cover.tight h1 { font-size: 22px; margin: 4px 0; }
+[data-format="2"] .cover.tight .intro { font-size: 12px; line-height: 1.15; }
+[data-format="2"] .cover.tight .cover-story { padding: 3px 0; }
+[data-format="2"] .cover.tight .cover-art { margin: 3px 0; }
+[data-format="2"] .cover.tight .cover-art img { height: 30px; }
+[data-format="2"] .cover.tight .cover-art .caption { font-size: 7px; line-height: 1; }
+[data-format="2"] .cover.tight .cover-art .credit { display: none; }
+[data-format="2"] .cover.tight .teasers { font-size: 10px; line-height: 1.1; margin: 2px 0; }
+[data-format="2"] .cover.tight .teasers li { padding: 2px 0; }
