@@ -19,7 +19,7 @@ public final class HorizonApp extends Application {
     ManifestData manifest;
     OwnedIssue local, pendingOpen;
     Issue accessIssue;
-    boolean needPermission, refreshing, readWhenReady, autoOpen;
+    boolean needPermission, refreshing, readWhenReady, autoOpen, updateAvailable, forceWhenReady, accessForce, afterRefreshForce;
     volatile boolean busy;
     volatile boolean initialized;
     Issue afterRefresh;
@@ -45,24 +45,30 @@ public final class HorizonApp extends Application {
         busy = true; refreshing = true; status = "Проверяем свежий выпуск…"; changed();
         worker.execute(() -> {
             OwnedIssue newest = null; ManifestData available = null; boolean online = false; String message;
+            Repository.Check check = Repository.Check.NEW;
             try {
                 newest = repository.latest();
                 final OwnedIssue early = newest; main.post(() -> { local = early; changed(); });
                 String raw = network.manifest(); available = ManifestData.parse(raw);
                 prefs.edit().putString("manifest", raw).commit(); online = true;
                 message = available.latest.demo ? "Демонстрационный выпуск · не новости" : "Свежий выпуск готов";
+                check = repository.check(available.latest, new AndroidStorage(this));
+                if (check == Repository.Check.UPDATE) message = "На сервере новая редакция этого выпуска";
+                else if (check == Repository.Check.RESTORE) message = "Локальный файл удалён или изменён — скачаем его заново";
             } catch (Exception e) {
                 try { available = ManifestData.parse(prefs.getString("manifest", "")); } catch (Exception ignored) { }
                 message = newest != null ? "Без сети: можно открыть сохранённый выпуск" : "Не удалось проверить выпуск. Подключитесь к Wi-Fi и повторите.";
             }
             final OwnedIssue found = newest; final ManifestData data = available; final boolean connected = online; final String text = message;
+            final boolean updated = check == Repository.Check.UPDATE;
             main.post(() -> {
-                local = found; manifest = data; busy = false; refreshing = false; status = text;
-                boolean requested = readWhenReady; readWhenReady = false;
-                if (afterRefresh != null) { Issue next = afterRefresh; afterRefresh = null; obtain(next); }
+                local = found; manifest = data; busy = false; refreshing = false; status = text; updateAvailable = updated;
+                boolean requested = readWhenReady, force = forceWhenReady; readWhenReady = false; forceWhenReady = false;
+                if (afterRefresh != null) { Issue next = afterRefresh; boolean forced = afterRefreshForce; afterRefresh = null; obtain(next, forced); }
                 else if (requested) {
-                    if (!connected && local != null) { pendingOpen = local; changed(); }
-                    else if (current() != null) obtain(current()); else changed();
+                    if (!connected && force) { status = "Без сети повторная загрузка недоступна. Сохранённый выпуск можно открыть."; changed(); }
+                    else if (!connected && local != null) { pendingOpen = local; changed(); }
+                    else if (current() != null) obtain(current(), force); else changed();
                 } else changed();
             });
         });
@@ -72,28 +78,33 @@ public final class HorizonApp extends Application {
             if (refreshing) { readWhenReady = true; status = "Проверяем выпуск, затем откроем его…"; changed(); }
             return;
         }
-        if (current() == null) { readWhenReady = true; refresh(); } else obtain(current());
+        readWhenReady = true; refresh();
     }
-    void obtain(Issue issue) {
+    void forceCurrent() {
+        if (busy) return;
+        forceWhenReady = true; readWhenReady = true; refresh();
+    }
+    void obtain(Issue issue, boolean force) {
         if (busy || repository == null) return;
         busy = true; autoOpen = true; status = "Готовим выпуск…"; changed();
         AndroidStorage storage = new AndroidStorage(this);
         worker.execute(() -> {
             try {
-                Repository.Result result = repository.obtain(issue, keepLatest(), storage, value -> main.post(() -> { status = value; changed(); }));
+                Repository.Result result = repository.obtain(issue, keepLatest(), storage, value -> main.post(() -> { status = value; changed(); }), force);
                 OwnedIssue newest = repository.latest();
+                boolean updated = manifest != null && repository.check(manifest.latest, storage) == Repository.Check.UPDATE;
                 if (result.downloaded) storage.scan(result.file.scanPath);
                 main.post(() -> {
-                    busy = false; local = newest; if (autoOpen) pendingOpen = result.file;
+                    busy = false; local = newest; updateAvailable = updated; if (autoOpen) pendingOpen = result.file;
                     status = result.warning.isEmpty() ? (result.downloaded ? "EPUB сохранён и готов к чтению" : "Выпуск уже получен") : result.warning;
                     changed();
                 });
             } catch (AndroidStorage.AccessRequired e) {
-                main.post(() -> { busy = false; accessIssue = issue; needPermission = e.permission; status = e.getMessage(); changed(); });
+                main.post(() -> { busy = false; accessIssue = issue; accessForce = force; needPermission = e.permission; status = e.getMessage(); changed(); });
             } catch (Exception e) {
                 main.post(() -> {
                     busy = false; status = e.getMessage() == null ? "Не удалось получить выпуск. Прежний EPUB сохранён." : e.getMessage();
-                    if (autoOpen && e instanceof Network.Unavailable && local != null) { pendingOpen = local; status = "Без сети: открываем сохранённый выпуск " + local.issue.id; }
+                    if (!force && autoOpen && e instanceof Network.Unavailable && local != null) { pendingOpen = local; status = "Без сети: открываем сохранённый выпуск " + local.issue.id; }
                     changed();
                 });
             }
@@ -102,8 +113,9 @@ public final class HorizonApp extends Application {
     void openLocal() {
         if (local == null || repository == null) return;
         // Already checked off the UI thread, before the manifest request. Never wait for a network timeout.
-        autoOpen = false; readWhenReady = false; afterRefresh = null; pendingOpen = local; changed();
+        autoOpen = false; readWhenReady = false; forceWhenReady = false; afterRefresh = null; pendingOpen = local; changed();
     }
-    void requestIssue(Issue issue) { if (busy && refreshing) afterRefresh = issue; else obtain(issue); }
+    void requestIssue(Issue issue) { requestIssue(issue, false); }
+    void requestIssue(Issue issue, boolean force) { if (busy && refreshing) { afterRefresh = issue; afterRefreshForce = force; } else obtain(issue, force); }
     File file(OwnedIssue record) throws IOException { return repository.privateFile(record); }
 }

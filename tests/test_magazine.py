@@ -5,6 +5,7 @@ import struct
 import zlib
 import unittest
 import zipfile
+import hashlib
 import xml.etree.ElementTree as ET
 from datetime import date
 from pathlib import Path
@@ -15,6 +16,22 @@ from scripts.issue_v2 import png
 class MagazineTest(unittest.TestCase):
     def setUp(self):
         self.issue = json.loads((ROOT / 'issues/2026-12-21.json').read_text('utf-8'))
+
+    def test_epub_bytes_and_manifest_hash_are_reproducible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); source = root / 'input'; source.mkdir()
+            (source / '2026-12-21.json').write_text(json.dumps(self.issue, ensure_ascii=False), encoding='utf-8')
+            output = root / 'site'; build(source, output, date(2026, 12, 21))
+            first = (output / 'issues/2026-12-21.epub').read_bytes()
+            manifest = json.loads((output / 'manifest.json').read_text('utf-8'))
+            self.assertEqual(manifest['issues'][0]['sha256'], hashlib.sha256(first).hexdigest())
+            with zipfile.ZipFile(output / 'issues/2026-12-21.epub') as z:
+                for entry in z.infolist():
+                    self.assertEqual(entry.date_time, (1980, 1, 1, 0, 0, 0))
+                    self.assertEqual(entry.create_system, 0)
+                    self.assertEqual(entry.external_attr, 0x20)
+            build(source, output, date(2026, 12, 21))
+            self.assertEqual(first, (output / 'issues/2026-12-21.epub').read_bytes())
 
     def test_v1_and_v2_remain_valid(self):
         for name in ('2026-12-19', '2026-12-20', '2026-12-21'):

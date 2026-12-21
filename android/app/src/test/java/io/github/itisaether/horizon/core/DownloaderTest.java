@@ -57,7 +57,7 @@ public class DownloaderTest {
         ManifestData data = ManifestData.parse(new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8));
         for (Issue edition : data.issues) {
             String path = java.net.URI.create(edition.epub).getPath().substring(Issue.BASE.getPath().length());
-            assertEquals(64, EpubVerifier.verify(new File(site, path)).length());
+            assertEquals(edition.sha256, EpubVerifier.verify(new File(site, path)));
         }
     }
     @Test public void truncatedZipIsRejected() throws Exception { byte[] data = epub(); assertThrows(IOException.class, () -> EpubVerifier.verify(file(Arrays.copyOf(data, data.length - 40)))); }
@@ -88,6 +88,12 @@ public class DownloaderTest {
     }
     private static final class Destination implements Repository.ExternalFiles {
         Map<String, byte[]> files = new HashMap<>(); int removed; boolean denied, writeFail, deleteFail; Catalog catalog;
+        public Repository.FileState inspect(OwnedIssue item) throws IOException {
+            if (denied) return Repository.FileState.UNKNOWN;
+            byte[] data = files.get(item.name);
+            if (data == null) return Repository.FileState.MISSING;
+            return item.hash.equals(EpubVerifier.digest(new ByteArrayInputStream(data))) ? Repository.FileState.PRESENT : Repository.FileState.MODIFIED;
+        }
         public void prepare() throws IOException { if (denied) throw new IOException("permission denied"); }
         public OwnedIssue publish(Issue issue, File valid, String name, String hash) throws IOException {
             if (writeFail) throw new IOException("storage full"); if (files.containsKey(name)) throw new IOException("file exists");
@@ -156,5 +162,79 @@ public class DownloaderTest {
         Repository r = new Repository(temp.newFolder(), new Catalog(), new Transport(), "1234abcd");
         assertThrows(IOException.class, () -> r.privateFile(new OwnedIssue(issue("2026-12-19"), "../user.epub", "", "", "")));
         assertThrows(IOException.class, () -> r.privateFile(new OwnedIssue(issue("2026-12-19"), "Horizon-aaaaaaaa-2026-12-19-12345678.epub", "", "", "")));
+    }
+    private Issue revision(String id, byte[] bytes) throws Exception {
+        return new Issue(id, "Выпуск " + id, "issues/" + id + ".epub", false, EpubVerifier.digest(new ByteArrayInputStream(bytes)));
+    }
+    @Test public void optionalChecksumIsStrictAndOldRecordsStillParse() throws Exception {
+        Issue old = issue("2026-12-19"); assertEquals("", Issue.from(old.json()).sha256);
+        String hash = revision(old.id, epub()).sha256;
+        assertEquals(hash, Issue.from(old.json().put("sha256", hash.toUpperCase(Locale.ROOT))).sha256);
+        for (Object bad : Arrays.asList("", "xyz", String.join("", Collections.nCopies(63, "a")), true, 123, org.json.JSONObject.NULL)) {
+            assertThrows(IOException.class, () -> Issue.from(old.json().put("sha256", bad)));
+        }
+        OwnedIssue receipt = new OwnedIssue(old, "legacy", "file:///Books/legacy.epub", "", hash);
+        assertEquals("", OwnedIssue.from(receipt.json()).issue.sha256);
+        assertEquals(hash, OwnedIssue.from(receipt.json()).hash);
+    }
+    @Test public void sameDateRevisionReplacesOldEvenWhenKeepingArchive() throws Exception {
+        Catalog c = new Catalog(); Transport t = new Transport(); Destination d = new Destination(); Repository r = new Repository(temp.newFolder(), c, t, "1234abcd");
+        Issue first = revision("2026-12-21", t.content); OwnedIssue old = r.obtain(first, false, d, quiet).file;
+        assertEquals(Repository.Check.READY, r.check(first, d));
+        t.content = epub(container, opf, "corrected story", null); Issue corrected = revision(first.id, t.content);
+        assertEquals(Repository.Check.UPDATE, r.check(corrected, d));
+        OwnedIssue next = r.obtain(corrected, false, d, quiet).file;
+        assertNotEquals(old.hash, next.hash); assertEquals(1, c.entries.size()); assertEquals(Collections.singleton(next.name), d.files.keySet());
+        assertEquals(next, r.latest()); assertFalse(r.privateFile(old).exists());
+        assertSame(next, r.obtain(corrected, false, d, quiet).file); assertEquals(2, t.downloads);
+    }
+    @Test public void wrongChecksumNeverReplacesPrevious() throws Exception {
+        Catalog c = new Catalog(); Transport t = new Transport(); Destination d = new Destination(); Repository r = new Repository(temp.newFolder(), c, t, "1234abcd");
+        Issue original = revision("2026-12-21", t.content); OwnedIssue old = r.obtain(original, true, d, quiet).file;
+        Issue advertised = revision(original.id, epub(container, opf, "different server revision", null));
+        assertThrows(IOException.class, () -> r.obtain(advertised, true, d, quiet));
+        assertTrue(r.usable(old)); assertEquals(Collections.singleton(old.name), d.files.keySet()); assertEquals(0, d.removed);
+    }
+    @Test public void missingPublicOrPrivateFileIsDownloadedAgain() throws Exception {
+        Catalog c = new Catalog(); Transport t = new Transport(); Destination d = new Destination(); Repository r = new Repository(temp.newFolder(), c, t, "1234abcd");
+        Issue current = revision("2026-12-21", t.content); OwnedIssue old = r.obtain(current, true, d, quiet).file;
+        d.files.remove(old.name); assertEquals(Repository.Check.RESTORE, r.check(current, d));
+        OwnedIssue restored = r.obtain(current, true, d, quiet).file; assertEquals(2, t.downloads);
+        assertEquals(Collections.singleton(restored.name), d.files.keySet()); assertEquals(1, c.entries.size());
+        assertTrue(r.privateFile(restored).delete()); assertEquals(Repository.Check.RESTORE, r.check(current, d));
+        OwnedIssue next = r.obtain(current, true, d, quiet).file;
+        assertEquals(3, t.downloads); assertEquals(Collections.singleton(next.name), d.files.keySet()); assertEquals(1, c.entries.size());
+    }
+    @Test public void forcedSameBytesTransferDoesNotCreateDuplicate() throws Exception {
+        Catalog c = new Catalog(); Transport t = new Transport(); Destination d = new Destination(); Repository r = new Repository(temp.newFolder(), c, t, "1234abcd");
+        Issue current = revision("2026-12-21", t.content); OwnedIssue old = r.obtain(current, false, d, quiet).file;
+        assertSame(old, r.obtain(current, false, d, quiet, true).file);
+        assertEquals(2, t.downloads); assertEquals(Collections.singleton(old.name), d.files.keySet()); assertEquals(1, c.entries.size());
+        t.fail = true; assertThrows(IOException.class, () -> r.obtain(current, false, d, quiet, true)); assertTrue(r.usable(old));
+    }
+    @Test public void cleanupRetryUsesNewReceiptWithoutAnotherDownload() throws Exception {
+        Catalog c = new Catalog(); Transport t = new Transport(); Destination d = new Destination(); Repository r = new Repository(temp.newFolder(), c, t, "1234abcd");
+        OwnedIssue old = r.obtain(revision("2026-12-21", t.content), false, d, quiet).file;
+        t.content = epub(container, opf, "new", null); Issue current = revision(old.issue.id, t.content); d.deleteFail = true;
+        Repository.Result result = r.obtain(current, false, d, quiet); assertFalse(result.warning.isEmpty());
+        assertEquals(result.file, r.latest()); assertEquals(2, c.entries.size());
+        d.deleteFail = false; assertSame(result.file, r.obtain(current, false, d, quiet).file);
+        assertEquals(2, t.downloads); assertEquals(1, c.entries.size()); assertEquals(Collections.singleton(result.file.name), d.files.keySet());
+    }
+    @Test public void modifiedSameIssueAndUnrelatedBooksStayUntouched() throws Exception {
+        Catalog c = new Catalog(); Transport t = new Transport(); Destination d = new Destination(); Repository r = new Repository(temp.newFolder(), c, t, "1234abcd");
+        Issue current = revision("2026-12-21", t.content); OwnedIssue old = r.obtain(current, true, d, quiet).file;
+        byte[] mine = "user content".getBytes(StandardCharsets.UTF_8); d.files.put(old.name, mine); d.files.put("my-book.epub", mine);
+        assertEquals(Repository.Check.RESTORE, r.check(current, d));
+        Repository.Result next = r.obtain(current, true, d, quiet);
+        assertFalse(next.warning.isEmpty()); assertArrayEquals(mine, d.files.get(old.name)); assertArrayEquals(mine, d.files.get("my-book.epub"));
+        assertEquals(1, c.entries.size()); assertNotEquals(old.name, next.file.name);
+    }
+    @Test public void failedSameIssueCatalogCommitPreservesOldAndRemovesNew() throws Exception {
+        Catalog c = new Catalog(); Transport t = new Transport(); Destination d = new Destination(); Repository r = new Repository(temp.newFolder(), c, t, "1234abcd");
+        OwnedIssue old = r.obtain(revision("2026-12-21", t.content), false, d, quiet).file;
+        t.content = epub(container, opf, "new", null); Issue current = revision(old.issue.id, t.content); c.failAt = c.saves + 1;
+        assertThrows(IOException.class, () -> r.obtain(current, false, d, quiet));
+        assertEquals(Collections.singleton(old.name), d.files.keySet()); assertSame(old, r.latest());
     }
 }

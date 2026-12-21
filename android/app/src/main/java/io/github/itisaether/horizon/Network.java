@@ -13,7 +13,7 @@ final class Network implements Repository.Transport {
             if (!Issue.safeUrl(uri)) throw new IOException("Недопустимый адрес загрузки");
             HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
             connection.setConnectTimeout(10000); connection.setReadTimeout(15000); connection.setUseCaches(false);
-            connection.setInstanceFollowRedirects(false); connection.setRequestProperty("User-Agent", "Horizon-Android/1.0");
+            connection.setInstanceFollowRedirects(false); connection.setRequestProperty("User-Agent", "Horizon-Android/1.0.1");
             connection.setRequestProperty("Cache-Control", "no-cache"); connection.setRequestProperty("Accept-Encoding", "identity");
             int code;
             try { code = connection.getResponseCode(); } catch (IOException e) { connection.disconnect(); throw e; }

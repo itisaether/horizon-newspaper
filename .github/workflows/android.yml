@@ -14,6 +14,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 187b0e835e749ce1a3aeeda217d7c74a93e5120a
+          path: baseline
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,6 +27,9 @@ jobs:
       - name: Unit tests, lint, test APK
         working-directory: android
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+      - name: Build original 1.0.0 with the same disposable debug key
+        working-directory: baseline/android
+        run: ./gradlew assembleDebug
       - name: Enable KVM for disposable API 27 emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -37,9 +44,7 @@ jobs:
           pre-emulator-launch-script: python android/scripts/configure_test_avd.py
           disable-animations: true
           script: |
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm grant io.github.itisaether.horizon android.permission.READ_EXTERNAL_STORAGE
-            adb shell pm grant io.github.itisaether.horizon android.permission.WRITE_EXTERNAL_STORAGE
+            sh android/scripts/prepare_upgrade_test.sh
             adb shell wm size 600x800
             adb shell wm density 160
             adb shell am start -W -n io.github.itisaether.horizon/.MainActivity
@@ -47,9 +52,7 @@ jobs:
             adb exec-out screencap -p > android/app/build/reports/api27-normal.png
             cd android && ./gradlew connectedDebugAndroidTest
             adb shell wm density 320
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm grant io.github.itisaether.horizon android.permission.READ_EXTERNAL_STORAGE
-            adb shell pm grant io.github.itisaether.horizon android.permission.WRITE_EXTERNAL_STORAGE
+            sh android/scripts/prepare_upgrade_test.sh
             adb shell am start -W -n io.github.itisaether.horizon/.MainActivity
             sleep 3
             adb exec-out screencap -p > android/app/build/reports/api27-dense.png

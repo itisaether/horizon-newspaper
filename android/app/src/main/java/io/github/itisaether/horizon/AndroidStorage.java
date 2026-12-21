@@ -22,6 +22,27 @@ final class AndroidStorage implements Repository.ExternalFiles {
     private final String folder;
     AndroidStorage(Context context) { this.context = context; folder = context.getSharedPreferences("settings", 0).getString("folder", ""); }
     static File books() { return new File(Environment.getExternalStorageDirectory(), "Books"); }
+    @Override public Repository.FileState inspect(OwnedIssue record) throws IOException {
+        Uri uri = Uri.parse(record.location);
+        try {
+            if ("file".equals(uri.getScheme())) {
+                if (Build.VERSION.SDK_INT >= 29 || context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+                    return Repository.FileState.UNKNOWN;
+                if (uri.getPath() == null) return Repository.FileState.MODIFIED;
+                File f = new File(uri.getPath());
+                if (!record.name.equals(f.getName()) || Files.isSymbolicLink(f.toPath())) return Repository.FileState.MODIFIED;
+                if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) return Repository.FileState.UNKNOWN;
+                if (!f.exists()) return Repository.FileState.MISSING;
+                return record.hash.equals(EpubVerifier.digest(new FileInputStream(f))) ? Repository.FileState.PRESENT : Repository.FileState.MODIFIED;
+            }
+            if (!"content".equals(uri.getScheme())) return Repository.FileState.MODIFIED;
+            if (context.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED)
+                return Repository.FileState.UNKNOWN;
+            if (!record.name.equals(displayName(uri))) return Repository.FileState.MODIFIED;
+            return record.hash.equals(hash(uri)) ? Repository.FileState.PRESENT : Repository.FileState.MODIFIED;
+        } catch (FileNotFoundException e) { return Repository.FileState.MISSING; }
+        catch (SecurityException | IllegalArgumentException e) { return Repository.FileState.UNKNOWN; }
+    }
     @Override public void prepare() throws IOException {
         if (folder.isEmpty()) {
             if (Build.VERSION.SDK_INT >= 29) throw new AccessRequired(false);

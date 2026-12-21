@@ -6,10 +6,13 @@ import java.util.*;
 
 /** A new file is committed before retention can touch any previous file. No directory-wide deletion. */
 public final class Repository {
+    public enum FileState { PRESENT, MISSING, MODIFIED, UNKNOWN }
+    public enum Check { NEW, READY, UPDATE, RESTORE }
     public interface Catalog { List<OwnedIssue> load() throws IOException; void save(List<OwnedIssue> issues) throws IOException; }
     public interface Progress { void status(String text); }
     public interface Transport { void download(String url, File target, Progress progress) throws IOException; }
     public interface ExternalFiles {
+        FileState inspect(OwnedIssue issue) throws IOException;
         void prepare() throws IOException;
         OwnedIssue publish(Issue issue, File valid, String name, String hash) throws IOException;
         boolean removeOwned(OwnedIssue issue) throws IOException;
@@ -38,39 +41,74 @@ public final class Repository {
         catch (IOException e) { return false; }
     }
     public OwnedIssue latest() throws IOException {
-        List<OwnedIssue> records = catalog.load(); records.sort(Comparator.comparing((OwnedIssue i) -> i.issue.id).reversed());
+        List<OwnedIssue> records = catalog.load(); Collections.reverse(records);
+        records.sort(Comparator.comparing((OwnedIssue i) -> i.issue.id).reversed());
         for (OwnedIssue item : records) if (usable(item)) return item;
         return null;
     }
     public synchronized Result obtain(Issue issue, boolean keepOnlyLatest, ExternalFiles external, Progress progress) throws IOException {
+        return obtain(issue, keepOnlyLatest, external, progress, false);
+    }
+    private OwnedIssue newestRecord(Issue issue, List<OwnedIssue> records) {
+        for (int i = records.size() - 1; i >= 0; i--) if (records.get(i).issue.id.equals(issue.id)) return records.get(i);
+        return null;
+    }
+    private FileState inspect(ExternalFiles external, OwnedIssue record) {
+        try { privateFile(record); return external.inspect(record); }
+        catch (IOException e) { return FileState.UNKNOWN; }
+    }
+    public synchronized Check check(Issue issue, ExternalFiles external) throws IOException {
+        OwnedIssue record = newestRecord(issue, catalog.load());
+        if (record == null) return Check.NEW;
+        if (!usable(record)) return Check.RESTORE;
+        if (!issue.sha256.isEmpty() && !issue.sha256.equals(record.hash)) return Check.UPDATE;
+        FileState state = inspect(external, record);
+        return state == FileState.MISSING || state == FileState.MODIFIED ? Check.RESTORE : Check.READY;
+    }
+    private String cleanup(List<OwnedIssue> records, OwnedIssue added, boolean keepOnlyLatest, boolean downloaded, ExternalFiles external) {
+        boolean newest = true;
+        for (OwnedIssue record : records) if (record.issue.id.compareTo(added.issue.id) > 0) newest = false;
+        List<OwnedIssue> retained = new ArrayList<>(), removed = new ArrayList<>();
+        String warning = "";
+        for (OwnedIssue old : records) {
+            if (old == added || (!old.issue.id.equals(added.issue.id) && !(downloaded && keepOnlyLatest && newest))) { retained.add(old); continue; }
+            try {
+                privateFile(old);
+                if (!external.removeOwned(old)) warning = "Изменённый пользователем файл оставлен в папке.";
+                removed.add(old);
+            } catch (IOException e) { retained.add(old); warning = "Не все прежние файлы удалось удалить; новый выпуск сохранён. Повторите получение для очистки."; }
+        }
+        if (!removed.isEmpty()) try {
+            catalog.save(retained);
+            for (OwnedIssue old : removed) { try { privateFile(old).delete(); } catch (IOException ignored) { } }
+        } catch (IOException e) { warning = "Новый выпуск сохранён; очистка каталога будет повторена при получении."; }
+        return warning;
+    }
+    public synchronized Result obtain(Issue issue, boolean keepOnlyLatest, ExternalFiles external, Progress progress, boolean force) throws IOException {
         List<OwnedIssue> before = catalog.load();
-        for (OwnedIssue item : before) if (item.issue.id.equals(issue.id) && usable(item)) return new Result(item, false, "");
+        OwnedIssue existing = newestRecord(issue, before);
+        FileState state = existing == null ? FileState.MISSING : inspect(external, existing);
+        boolean reusable = existing != null && usable(existing) && (issue.sha256.isEmpty() || issue.sha256.equals(existing.hash))
+                && (state == FileState.PRESENT || state == FileState.UNKNOWN);
+        if (!force && reusable) {
+            String warning = cleanup(before, existing, keepOnlyLatest, state == FileState.PRESENT, external);
+            if (state == FileState.UNKNOWN && warning.isEmpty()) warning = "Открываем проверенную копию; доступность папки сейчас проверить не удалось.";
+            return new Result(existing, false, warning);
+        }
         external.prepare();
         File stage = File.createTempFile("incoming-", ".part", editions); OwnedIssue added = null; boolean committed = false;
         try {
             progress.status("Скачиваем EPUB…"); transport.download(issue.epub, stage, progress);
             progress.status("Проверяем EPUB…"); String hash = EpubVerifier.verify(stage);
+            if (!issue.sha256.isEmpty() && !issue.sha256.equals(hash)) throw new IOException("SHA-256 EPUB не совпадает с manifest. Прежний выпуск сохранён; обновите список и повторите.");
+            // A forced transfer of identical bytes need not create another export.
+            if (reusable && state == FileState.PRESENT && hash.equals(existing.hash))
+                return new Result(existing, true, cleanup(before, existing, keepOnlyLatest, true, external));
             String name = prefix + issue.id + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8) + ".epub";
             progress.status("Сохраняем выпуск…"); added = external.publish(issue, stage, name, hash);
             Files.move(stage.toPath(), privateFile(added).toPath()); // No REPLACE_EXISTING.
             List<OwnedIssue> after = new ArrayList<>(before); after.add(added); catalog.save(after); committed = true;
-            boolean newer = true;
-            for (OwnedIssue old : before) if (old.issue.id.compareTo(issue.id) > 0) newer = false;
-            String warning = "";
-            if (keepOnlyLatest && newer && !before.isEmpty()) {
-                List<OwnedIssue> retained = new ArrayList<>(); retained.add(added); List<OwnedIssue> removed = new ArrayList<>();
-                for (OwnedIssue old : before) {
-                    try {
-                        privateFile(old); // Ownership gate before asking the platform to delete.
-                        if (!external.removeOwned(old)) warning = "Изменённый пользователем файл оставлен в папке.";
-                        removed.add(old); // Disown externally modified files, never retry deleting them.
-                    } catch (IOException e) { retained.add(old); warning = "Не все прежние файлы удалось удалить; новый выпуск сохранён."; }
-                }
-                try {
-                    catalog.save(retained);
-                    for (OwnedIssue old : removed) { try { privateFile(old).delete(); } catch (IOException ignored) { /* Never outside app directory. */ } }
-                } catch (IOException e) { warning = "Новый выпуск сохранён; очистка каталога будет повторена после следующей загрузки."; }
-            }
+            String warning = cleanup(after, added, keepOnlyLatest, true, external);
             return new Result(added, true, warning);
         } finally {
             stage.delete();

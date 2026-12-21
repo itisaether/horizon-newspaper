@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import zipfile
+import hashlib
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
@@ -195,11 +196,20 @@ def full_html(issue):
     return shell(issue['title'], f'<main class="full"><a href="{issue["id"]}.html">← Постраничное чтение</a><p class="mini-brand">Горизонт.</p>{label}<p>{display_date(issue["date"])}</p><h1>{esc(issue["title"])}</h1><p>{esc(issue["intro"])}</p><ol>{toc}</ol>{body}<p>Конец выпуска · <a href="../archive/">Архив</a></p></main>', '../')
 
 
+class StableZip(zipfile.ZipFile):
+    def writestr(self, name, data, compress_type=None, compresslevel=None):
+        info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+        info.create_system = 0
+        info.external_attr = 0x20
+        info.compress_type = self.compression if compress_type is None else compress_type
+        return super().writestr(info, data, compresslevel=compresslevel)
+
+
 def epub(issue, path):
     def xhtml(title, body, cover=False):
         body_class = ' class="cover-page"' if cover else ''
         return f'<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><title>{esc(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body{body_class}>{body}</body></html>'
-    with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+    with StableZip(path, 'w', compression=zipfile.ZIP_DEFLATED) as z:
         z.writestr('mimetype', 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
         z.writestr('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
         items, spine, nav = [], [], []
@@ -216,7 +226,7 @@ def epub(issue, path):
         cover_art, teasers = '', ''
         if issue['schema_version'] == 2:
             for key, asset in issue['assets'].items():
-                z.write(ROOT / asset['path'], asset['path'])
+                z.writestr(asset['path'], (ROOT / asset['path']).read_bytes())
                 items.append(f'<item id="img-{key}" href="../{esc(asset["path"])}" media-type="{"image/png" if asset["path"].endswith(".png") else "image/jpeg"}"/>')
             cover_asset = issue['assets'][issue['cover']['image']]
             cover_art = '<div class="cover-art">' + image_html(cover_asset, ROOT, path='../' + cover_asset['path'], technical=False) + '</div>'
@@ -278,7 +288,7 @@ def build(source=ROOT / 'issues', output=ROOT / '_site', today=None):
     controls = reader_controls(archive=True).replace('{settings}', '')
     archive_body = f'<div id="edition" data-kind="archive" data-layout="book"><main id="archive" class="archive"><h1>Архив выпусков</h1><ol class="archive-list">{entries}</ol></main>{controls}</div>'
     (output / 'archive' / 'index.html').write_text(shell('Архив', archive_body, '../', True), encoding='utf-8')
-    manifest = [{'id': i['id'], 'date': i['date'], 'title': i['title'], 'demo': i['demo'], 'html': f'issues/{i["id"]}.html', 'epub': f'issues/{i["id"]}.epub'} for i in issues]
+    manifest = [{'id': i['id'], 'date': i['date'], 'title': i['title'], 'demo': i['demo'], 'html': f'issues/{i["id"]}.html', 'epub': f'issues/{i["id"]}.epub', 'sha256': hashlib.sha256((output / 'issues' / (i['id'] + '.epub')).read_bytes()).hexdigest()} for i in issues]
     (output / 'manifest.json').write_text(json.dumps({'schema_version': 1, 'latest': latest['id'], 'issues': manifest}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     (output / '.nojekyll').touch()
     print(f'Built {len(issues)} issue(s), latest {latest["id"]}: {output}')

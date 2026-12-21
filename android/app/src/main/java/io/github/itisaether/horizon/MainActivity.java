@@ -24,7 +24,7 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
     private TextView date, title, status, folder;
     private Button primary, saved, archive, settings;
     private CheckBox keep;
-    private boolean resumed, accessInFlight;
+    private boolean resumed, accessInFlight, retryForce;
     private Issue retryIssue;
     private boolean compact, dense;
 
@@ -32,6 +32,7 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         super.onCreate(state); app = (HorizonApp) getApplication();
         if (state != null) {
             accessInFlight = state.getBoolean("access");
+            retryForce = state.getBoolean("force");
             try { if (state.containsKey("retry")) retryIssue = Issue.from(new JSONObject(state.getString("retry"))); } catch (Exception ignored) { }
         }
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -74,12 +75,13 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
     @Override protected void onPause() { resumed = false; if (app.listener == this) app.listener = null; super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state); state.putBoolean("access", accessInFlight);
+        state.putBoolean("force", retryForce);
         try { if (retryIssue != null) state.putString("retry", retryIssue.json().toString()); } catch (Exception ignored) { }
     }
     @Override public void changed() {
         if (isFinishing() || isDestroyed()) return; render();
         if (resumed && app.accessIssue != null && !accessInFlight) {
-            retryIssue = app.accessIssue; app.accessIssue = null; accessInFlight = true;
+            retryIssue = app.accessIssue; retryForce = app.accessForce; app.accessIssue = null; accessInFlight = true;
             if (app.needPermission) requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE);
             else chooseFolder();
         }
@@ -92,7 +94,7 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         setText(date, issue == null ? "Ежедневная цифровая газета" : date(issue.id) + (issue.demo ? " · ДЕМОНСТРАЦИЯ" : ""));
         setText(status, app.status);
         primary.setEnabled(!app.busy || (app.refreshing && !app.readWhenReady));
-        setText(primary, app.readWhenReady ? "Проверяем выпуск…" : app.busy && !app.refreshing ? "Получаем выпуск…" : "Получить и читать");
+        setText(primary, app.readWhenReady ? "Проверяем выпуск…" : app.busy && !app.refreshing ? "Получаем выпуск…" : app.updateAvailable ? "Обновить выпуск" : "Получить и читать");
         saved.setVisibility(app.local == null ? View.GONE : View.VISIBLE);
         if (app.local != null) setText(saved, dense ? "Сохранённый" : "Открыть сохранённый · " + date(app.local.issue.id));
         archive.setEnabled(!app.busy && app.manifest != null); settings.setEnabled(!app.busy);
@@ -101,7 +103,7 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
         setText(folder, path.isEmpty() ? "Папка: Books" : "Папка: " + Uri.decode(path.substring(path.lastIndexOf('/') + 1)));
     }
     private void showSettings() {
-        String[] items = {"Папка сохранения", "Выбрать читалку", "Только последний — " + (app.keepLatest() ? "вкл." : "выкл."), "Проверить свежий выпуск"};
+        String[] items = {"Папка сохранения", "Выбрать читалку", "Только последний — " + (app.keepLatest() ? "вкл." : "выкл."), "Проверка и загрузка"};
         new AlertDialog.Builder(this).setTitle("Настройки").setItems(items, (dialog, index) -> {
             if (index == 0) {
                 new AlertDialog.Builder(this).setTitle("Папка для EPUB").setItems(new String[]{"Books", "Выбрать другую папку"}, (d, which) -> {
@@ -113,7 +115,9 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
                 if (app.local != null) new ReaderOpener(this, app).open(app.local, true);
                 else { app.status = "Выбор читалки появится после получения EPUB"; render(); }
             } else if (index == 2) { keep.setChecked(!app.keepLatest()); app.status = "Режим хранения изменён; файлы сейчас не удаляются."; render(); }
-            else app.refresh();
+            else new AlertDialog.Builder(this).setTitle("Проверка и загрузка")
+                    .setItems(new String[]{"Проверить свежий выпуск", "Скачать текущий заново"}, (d, which) -> { if (which == 0) app.refresh(); else app.forceCurrent(); })
+                    .setNegativeButton("Закрыть", null).show();
         }).setNegativeButton("Закрыть", null).show();
     }
     private void chooseFolder() {
@@ -145,7 +149,7 @@ public final class MainActivity extends Activity implements HorizonApp.Listener 
             app.prefs.edit().putString("folder", uri.toString()).commit(); app.status = "Папка выбрана для следующих загрузок. Полученные выпуски не перемещаются."; retryAccess(); render();
         } catch (SecurityException e) { retryIssue = null; app.status = "Не удалось сохранить доступ к папке. Выберите локальную папку снова."; render(); }
     }
-    private void retryAccess() { Issue issue = retryIssue; retryIssue = null; if (issue != null) app.requestIssue(issue); }
+    private void retryAccess() { Issue issue = retryIssue; boolean force = retryForce; retryIssue = null; retryForce = false; if (issue != null) app.requestIssue(issue, force); }
     private void showArchive(int page) {
         if (app.manifest == null) return;
         LinearLayout body = column(); body.setPadding(dp(16), 0, dp(16), 0); int perPage = compact ? 2 : 3;
