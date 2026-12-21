@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import ipaddress
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -59,7 +60,8 @@ def recipe_data(path):
         raise ValueError('Provide exactly one image input per non-artwork asset')
     paths = []
     for key, asset in assets.items():
-        import re
+        if not isinstance(key, str) or not re.fullmatch('[a-z][a-z0-9-]{0,39}', key):
+            raise ValueError('Asset key must be a safe lowercase slug')
         if not re.fullmatch(r'media/' + re.escape(path.stem) + r'/[a-z0-9-]+\.(?:png|jpg|jpeg)', asset.get('path', '')):
             raise ValueError('Unsafe asset path')
         paths.append(asset['path'])

@@ -54,7 +54,8 @@ class AutomationTest(unittest.TestCase):
                      lambda x: x['issue']['assets']['shade'].update(path=x['issue']['assets']['signals']['path']),
                      lambda x: x['images'].update(extra={'url': 'https://example.com/image.jpg'}),
                      lambda x: x['images']['signals'].update(sha256='bad'),
-                     lambda x: x['images']['signals'].update(url='https://example.com/a.jpg')]
+                     lambda x: x['images']['signals'].update(url='https://example.com/a.jpg'),
+                     lambda x: (x['issue']['assets'].update({'../escape': x['issue']['assets']['signals']}), x['images'].update({'../escape': x['images']['signals']}))]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / '2026-12-21.json'
             path.write_text(json.dumps(recipe_fixture()), 'utf-8'); recipe_data(path)
