@@ -87,8 +87,11 @@
   var coverIntro = !archive ? cover.querySelector('.intro') : null;
   var originalTitle = coverTitle ? coverTitle.textContent : '';
   var originalIntro = coverIntro ? coverIntro.textContent : '';
+  var coverCaption = !archive ? cover.querySelector('.cover-art .caption') : null;
+  var originalCaption = coverCaption ? coverCaption.firstChild.nodeValue : '';
   function fitCover() {
     cover.className = 'cover'; coverTitle.style.fontSize = ''; coverTitle.textContent = originalTitle; coverIntro.textContent = originalIntro;
+    if (coverCaption) { coverCaption.firstChild.nodeValue = originalCaption; }
     var teasers = cover.querySelectorAll('.teasers li'), ti;
     for (ti = 0; ti < teasers.length; ti += 1) { teasers[ti].textContent = teasers[ti].getAttribute('data-full'); }
     function overflow() { return cover.scrollHeight > cover.clientHeight + 1 || cover.scrollWidth > cover.clientWidth; }
@@ -96,6 +99,7 @@
       cover.className = 'cover compact'; coverIntro.textContent = coverIntro.getAttribute('data-short');
     }
     if (overflow()) { cover.className = 'cover compact tight'; }
+    if (edition.getAttribute('data-format') === '2' && lastHeight < 380) { cover.className += ' low'; }
     if (overflow()) {
       coverTitle.textContent = coverTitle.getAttribute('data-short'); coverIntro.textContent = coverIntro.getAttribute('data-tiny');
     }
@@ -108,6 +112,7 @@
         coverTitle.textContent = coverTitle.textContent.slice(0, 22).replace(/[\s.,;:]+$/, '') + '…';
         coverIntro.textContent = coverIntro.textContent.slice(0, 18).replace(/[\s.,;:]+$/, '') + '…';
         for (ti = 0; ti < teasers.length; ti += 1) { teasers[ti].textContent = teasers[ti].getAttribute('data-short').slice(0, 24).replace(/[\s.,;:]+$/, '') + '…'; }
+        if (overflow() && coverCaption) { coverCaption.firstChild.nodeValue = originalCaption.slice(0, 32).replace(/[\s.,;:]+$/, '') + '… '; }
       }
     }
     var saved = readStorage(key);

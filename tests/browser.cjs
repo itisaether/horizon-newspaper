@@ -25,6 +25,7 @@ const server = http.createServer((req, res) => {
     let original = fs.readFileSync(path.join(root, '_site/index.html'), 'utf8');
     original = original.replace(/<h1 title="[\s\S]*?<\/h1>/, `<h1 title="${'W'.repeat(1000)}" data-short="${'W'.repeat(78)}">${'W'.repeat(120)}</h1>`);
     original = original.replace(/<p class="intro"[\s\S]*?<\/p>/, `<p class="intro" data-short="${'W'.repeat(90)}" data-tiny="${'W'.repeat(60)}">${'W'.repeat(180)}</p>`);
+    original = original.replace(/(<p class="caption">)[^<]*/, `$1${'W'.repeat(160)} `);
     res.writeHead(200, { 'Content-Type': types['.html'] }); res.end(original); return;
   }
   if (url.pathname === '/horizon-newspaper/stress-archive/') {

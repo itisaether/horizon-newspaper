@@ -119,7 +119,7 @@ html.eink, .eink body { height: 100%; overflow: hidden; overscroll-behavior: non
 .attribution { font-style: normal; }
 .illustration { margin: 8px 0 12px; }
 .illustration img { display: block; width: 220px; height: 66px; object-fit: contain; margin: 0 auto; }
-.caption { font: 10px/1.2 Arial,sans-serif; margin: 4px 0 0; }
+.caption { font: 10px/1.2 Arial,sans-serif; margin: 4px 0 0; overflow-wrap: break-word; word-wrap: break-word; }
 .credit { display: block; font-size: 9px; }
 .cover-art { margin: 14px 0 6px; }
 .cover-art img { display: block; width: 100%; height: 132px; object-fit: contain; }
@@ -137,7 +137,8 @@ html.eink, .eink body { height: 100%; overflow: hidden; overscroll-behavior: non
 [data-format="2"] .cover.tight .intro { font-size: 12px; line-height: 1.15; }
 [data-format="2"] .cover.tight .cover-story { padding: 3px 0; }
 [data-format="2"] .cover.tight .cover-art { margin: 3px 0; }
-[data-format="2"] .cover.tight .cover-art img { height: 30px; }
+[data-format="2"] .cover.tight .cover-art img { height: 64px; }
+[data-format="2"] .cover.tight.low .cover-art img { height: 30px; }
 [data-format="2"] .cover.tight .cover-art .caption { font-size: 7px; line-height: 1; }
 [data-format="2"] .cover.tight .cover-art .credit { display: none; }
 [data-format="2"] .cover.tight .teasers { font-size: 10px; line-height: 1.1; margin: 2px 0; }

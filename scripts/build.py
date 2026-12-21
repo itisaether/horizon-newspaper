@@ -115,7 +115,8 @@ def display_date(value):
 
 
 def minutes(issue):
-    return max(1, round(sum(len(' '.join(a.get('paragraphs', [block_text(b) for b in a.get('blocks', [])])).split()) for a in issue['articles']) / 160))
+    texts = [a['paragraphs'] if issue['schema_version'] == 1 else [block_text(b) for b in a['blocks']] for a in issue['articles']]
+    return max(1, round(sum(len(' '.join(parts).split()) for parts in texts) / 160))
 
 
 def article_html(a, index, demo=False, issue=None, prefix='', in_epub=False):
