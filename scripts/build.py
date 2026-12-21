@@ -124,6 +124,8 @@ def minutes(issue):
 
 def article_html(a, index, demo=False, issue=None, prefix='', in_epub=False):
     sources = ''.join(f'<p class="source" data-block="s{i}">Источник: <a href="{esc(s["url"])}" rel="noreferrer">{esc(s["title"])}</a> · проверен {esc(s["accessed"])}</p>' for i, s in enumerate(a.get('sources', [])))
+    if in_epub:
+        sources = ''
     magazine = issue is not None and issue['schema_version'] == 2
     body = blocks_html(a, issue, ROOT, prefix, in_epub) if magazine else ''.join(f'<p data-block="p{i}">{esc(p)}</p>' for i, p in enumerate(a['paragraphs']))
     label = ' · Демонстрационный материал' if demo else ''
@@ -209,7 +211,8 @@ def epub(issue, path):
     def xhtml(title, body, cover=False):
         body_class = ' class="cover-page"' if cover else ''
         return f'<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><title>{esc(title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body{body_class}>{body}</body></html>'
-    with StableZip(path, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+    # Images are already compressed. Stored text avoids zlib-version-dependent EPUB hashes.
+    with StableZip(path, 'w', compression=zipfile.ZIP_STORED) as z:
         z.writestr('mimetype', 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
         z.writestr('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
         items, spine, nav = [], [], []
@@ -241,11 +244,17 @@ def epub(issue, path):
             contents_nav = '<navPoint id="contents" playOrder="2"><navLabel><text>Оглавление</text></navLabel><content src="contents.xhtml"/></navPoint>'
             guide_href = 'contents.xhtml'
         cover_toc = '<h2>Оглавление</h2><ol>' + toc + '</ol>' if issue['schema_version'] == 1 else ''
+        has_sources = any(a.get('sources') for a in issue['articles'])
+        if has_sources:
+            z.writestr('OEBPS/sources.xhtml', xhtml('Источники материалов', epub_design.sources(issue)))
+            items.append('<item id="sources" href="sources.xhtml" media-type="application/xhtml+xml"/>')
+            spine.append('<itemref idref="sources"/>')
+            nav.append(f'<navPoint id="sources" playOrder="{len(issue["articles"])+(3 if issue["schema_version"] == 2 else 2)}"><navLabel><text>Источники материалов</text></navLabel><content src="sources.xhtml"/></navPoint>')
         if issue['schema_version'] == 2:
             z.writestr('OEBPS/credits.xhtml', xhtml('Источники иллюстраций', epub_design.credits(issue)))
             items.append('<item id="credits" href="credits.xhtml" media-type="application/xhtml+xml"/>')
             spine.append('<itemref idref="credits"/>')
-            nav.append(f'<navPoint id="credits" playOrder="{len(issue["articles"])+3}"><navLabel><text>Источники иллюстраций</text></navLabel><content src="credits.xhtml"/></navPoint>')
+            nav.append(f'<navPoint id="credits" playOrder="{len(issue["articles"])+3+int(has_sources)}"><navLabel><text>Источники иллюстраций</text></navLabel><content src="credits.xhtml"/></navPoint>')
         graphic = issue['schema_version'] == 2 and 'artwork' in issue['cover']
         cover_body = epub_design.graphic_cover(issue) if graphic else f'<h1>Горизонт</h1>{demo}<p>{display_date(issue["date"])}</p><h2>{esc(issue["title"])}</h2><p>{esc(issue["intro"])}</p>{cover_art}{teasers}{cover_toc}'
         z.writestr('OEBPS/cover.xhtml', xhtml('Горизонт', cover_body, cover=graphic))

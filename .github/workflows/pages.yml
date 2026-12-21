@@ -2,7 +2,13 @@ name: Build, test and publish
 on:
   push:
     branches: [main]
+    paths-ignore: ['inbox/**']
   pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
   workflow_dispatch:
   schedule:
     # 05:05 Europe/Volgograd (UTC+3). Publishes pre-prepared dated JSON.
@@ -17,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -27,19 +35,33 @@ jobs:
       - name: Build (Volgograd date)
         run: python scripts/build.py --today "$(TZ=Europe/Volgograd date +%F)"
       - uses: actions/setup-node@v4
-        if: github.event_name != 'schedule'
         with:
           node-version: '22'
       - name: Install browser test tools (development only)
-        if: github.event_name != 'schedule'
         run: |
           npm install --no-save --package-lock=false playwright@1.66.1 acorn@8.19.2
           npx playwright install --with-deps chromium
       - name: Verify reader
-        if: github.event_name != 'schedule'
         run: |
           node tests/browser.cjs
           node tests/epub.cjs
+          node tests/editorial_images.cjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: EPUBCheck (all published issues, fail on warnings)
+        run: python scripts/check_epubs.py
+      - name: Verify identical rebuild
+        run: |
+          cp _site/manifest.json /tmp/expected-manifest.json
+          python scripts/build.py --today "$(TZ=Europe/Volgograd date +%F)"
+          cmp /tmp/expected-manifest.json _site/manifest.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: publication-manifest
+          path: _site/manifest.json
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:
@@ -49,13 +71,26 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: publication-manifest
+          path: _publication
       - uses: actions/configure-pages@v5
       - name: Publish
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Confirm public EPUBs, checksums and Android manifest
+        run: python scripts/verify_publication.py --expected _publication/manifest.json --attempts 8

@@ -53,6 +53,8 @@ def contents(issue, labels):
         label = 'Главное чтение' if main else labels[article['type']]
         summary = f'<span class="toc-summary">{esc(article["summary"])}</span>' if main else ''
         entries.append(f'<div class="toc-entry{" toc-main" if main else ""}"><a href="article-{i}.xhtml"><span class="toc-kicker">{i+1:02d} / {esc(label)} · {esc(article["section"])}</span><span class="toc-title">{esc(article["title"])}</span>{summary}</a></div>')
+    if any(a.get('sources') for a in issue['articles']):
+        entries.append('<div class="toc-entry"><a href="sources.xhtml"><span class="toc-title">Источники материалов</span></a></div>')
     entries.append('<div class="toc-entry"><a href="credits.xhtml"><span class="toc-kicker">В конце номера</span><span class="toc-title">Источники иллюстраций</span></a></div>')
     return '<h1>В этом номере</h1>' + ''.join(entries)
 
@@ -75,3 +77,15 @@ def graphic_cover(issue):
     alt = 'Горизонт. ' + issue['date'] + '. ' + issue['title'] + '. ' + ' · '.join(t['text'] for t in issue['cover']['teasers'])
     # Conservative HTML dimensions remain useful if the reader drops all publisher CSS.
     return f'<div class="cover-frame"><img src="../{esc(asset["path"])}" alt="{esc(alt)}" width="450" height="600"/></div>'
+
+
+def sources(issue):
+    parts = ['<h1>Источники материалов</h1>']
+    for i, article in enumerate(issue['articles']):
+        if not article.get('sources'):
+            continue
+        parts.append(f'<div class="credit-entry"><h2><a href="article-{i}.xhtml#{esc(article["id"])}">{i+1:02d} / {esc(article["title"])}</a></h2>')
+        for source in article['sources']:
+            parts.append(f'<p><a href="{esc(source["url"])}">{esc(source["title"])}</a> · проверен {esc(source["accessed"])}</p>')
+        parts.append('</div>')
+    return ''.join(parts)

@@ -1,0 +1,69 @@
+name: Prepare complete editorial editions
+on:
+  push:
+    branches: [main]
+    paths: ['inbox/*.json']
+  workflow_dispatch:
+  schedule:
+    # 04:35 Volgograd: prepare due recipes before the independent Pages safety run.
+    - cron: '35 1 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: editorial-editions
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      ref: ${{ steps.commit.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install asset preparation tools
+        run: |
+          npm install --no-save --package-lock=false playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - name: Prepare due text recipes and validate complete resources
+        run: python scripts/prepare_edition.py --apply-pending --today "$(TZ=Europe/Volgograd date +%F)"
+      - name: Validate source and build before committing
+        run: |
+          python -m unittest discover -s tests -v
+          python scripts/build.py --today "$(TZ=Europe/Volgograd date +%F)"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: EPUBCheck before committing
+        run: python scripts/check_epubs.py
+      - name: Commit all issue resources atomically
+        id: commit
+        run: |
+          git config user.name 'horizon-editorial[bot]'
+          git config user.email 'horizon-editorial[bot]@users.noreply.github.com'
+          git add -- issues media editions
+          if ! git diff --cached --quiet; then
+            git diff --cached --check
+            git commit -m 'Publish complete prepared editorial editions'
+            # Normal fast-forward push: concurrent main changes cause failure, never force.
+            git push origin HEAD:main
+          fi
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: prepare
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}

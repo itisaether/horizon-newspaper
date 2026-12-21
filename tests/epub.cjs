@@ -40,7 +40,7 @@ const server = http.createServer((req, res) => {
     await page.locator('link[rel=stylesheet]').evaluate(el => el.remove());
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true, 'conservative image dimensions also fit this CSS-disabled model');
     const source = JSON.parse(fs.readFileSync(path.join(project, 'issues/2026-12-21.json'), 'utf8'));
-    for (const doc of ['contents.xhtml', ...source.articles.map((_, i) => `article-${i}.xhtml`), 'credits.xhtml']) {
+    for (const doc of ['contents.xhtml', ...source.articles.map((_, i) => `article-${i}.xhtml`), 'sources.xhtml', 'credits.xhtml']) {
       await page.goto(base + 'OEBPS/' + doc);
       for (const size of [22, 30]) {
         await page.addStyleTag({ content: `body {font-size:${size}px}` });

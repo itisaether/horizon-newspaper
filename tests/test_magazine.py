@@ -29,6 +29,7 @@ class MagazineTest(unittest.TestCase):
                 for entry in z.infolist():
                     self.assertEqual(entry.date_time, (1980, 1, 1, 0, 0, 0))
                     self.assertEqual(entry.create_system, 0)
+                    self.assertEqual(entry.compress_type, zipfile.ZIP_STORED)
                     self.assertEqual(entry.external_attr, 0x20)
             build(source, output, date(2026, 12, 21))
             self.assertEqual(first, (output / 'issues/2026-12-21.epub').read_bytes())
@@ -85,7 +86,7 @@ class MagazineTest(unittest.TestCase):
                 self.assertEqual(len(images), len(self.issue['assets']))
                 self.assertIn('image/jpeg', [i.get('media-type') for i in images])
                 self.assertEqual(opf.find('o:metadata/o:meta', ns).get('name'), 'cover')
-                self.assertEqual([x.get('idref') for x in opf.findall('o:spine/o:itemref', ns)], ['cover', 'contents'] + [f'a{i}' for i in range(len(self.issue['articles']))] + ['credits'])
+                self.assertEqual([x.get('idref') for x in opf.findall('o:spine/o:itemref', ns)], ['cover', 'contents'] + [f'a{i}' for i in range(len(self.issue['articles']))] + ['sources', 'credits'])
                 for asset in self.issue['assets'].values():
                     self.assertEqual(z.read(asset['path']), (ROOT / asset['path']).read_bytes())
                     self.assertEqual((output / asset['path']).read_bytes(), z.read(asset['path']))
